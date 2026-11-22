@@ -14,8 +14,12 @@ spec:
       value: .
     - name: always-build
       value: "false"
-    - name: image-push-endpoint
-      value: artifactory-jcr.${ENVIRONMENT}
+    - name: registry-host
+      value: artifactory-jcr.${ENVIRONMENT}.svc.cluster.local:8082
+    - name: registry-repo
+      value: docker-local
+    - name: registry-subpath
+      value: org.nguiland.infra
   pipelineRef:
     name: docker-build
   taskRunTemplate:
