@@ -14,14 +14,19 @@ spec:
       value: .
     - name: always-build
       value: "false"
-    - name: registry-host
-      value: artifactory-jcr.${ENVIRONMENT}.svc.cluster.local:8082
     - name: registry-repo
-      value: docker-local
+      value: nguiland
     - name: registry-subpath
       value: org.nguiland.infra
   pipelineRef:
-    name: docker-build
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: docker-build
+      - name: namespace
+        value: tekton-catalog
   taskRunTemplate:
     podTemplate:
       securityContext:
@@ -58,7 +63,7 @@ spec:
         status: {}
     - name: docker-config
       secret:
-        secretName: docker-config
+        secretName: forgejo-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials

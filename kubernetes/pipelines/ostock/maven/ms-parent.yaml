@@ -13,7 +13,14 @@ spec:
     - name: context-dir
       value: .
   pipelineRef:
-    name: maven-lib
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: maven-lib
+      - name: namespace
+        value: tekton-catalog
   taskRunTemplate:
     podTemplate:
       securityContext:

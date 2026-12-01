@@ -14,16 +14,19 @@ spec:
       value: addons
     - name: excluded-charts
       value: cronjob-common
-    - name: registry-host
-      value: artifactory-jcr.${ENVIRONMENT}.svc.cluster.local:8082
     - name: registry-repo
-      value: docker-local
-    - name: artifactory-readiness-timeout
-      value: 15m
-    - name: skip-tls
-      value: "false"
+      value: nguiland
+    - name: registry-subpath
+      value: charts/nguiland
   pipelineRef:
-    name: helm-chart-oci-publish
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: helm-chart-oci-publish
+      - name: namespace
+        value: tekton-catalog
   taskRunTemplate:
     podTemplate:
       securityContext:
@@ -60,7 +63,7 @@ spec:
         status: {}
     - name: docker-config
       secret:
-        secretName: docker-config
+        secretName: forgejo-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials

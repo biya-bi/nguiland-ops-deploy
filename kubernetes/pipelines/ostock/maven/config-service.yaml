@@ -5,7 +5,14 @@ metadata:
   namespace: ${ENVIRONMENT}
 spec:
   pipelineRef:
-    name: maven-helm
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: maven-helm
+      - name: namespace
+        value: tekton-catalog
   podTemplate:
     securityContext:
       fsGroup: 65532
