@@ -36,10 +36,6 @@ pipelines::copy_pipelinerun_manifest() {
   echo "${tmp_file}"
 }
 
-pipelines::get_oci_registry_resource() {
-  kubectl get helmrepository oci-registry -n "${1}" -o json 2>/dev/null || echo "{}"
-}
-
 pipelines::set_pipeline_param() {
   local name="${1}"
   local value="${2}"
@@ -49,36 +45,80 @@ pipelines::set_pipeline_param() {
   yq::edit ".spec.params |= (map(select(.name != \"${name}\")) + [{\"name\": \"${name}\", \"value\": \"${value}\"}])" "${manifest_path}"
 }
 
-pipelines::get_image_push_endpoint() {
+pipelines::get_registry_host() {
   local namespace="${1}"
-  local image_push_endpoint
-  local image_push_port
+  local registry_host
 
-  image_push_endpoint=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.ARTIFACTORY_JCR_HOST}' 2>/dev/null || echo "")
-  image_push_port=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.ARTIFACTORY_JCR_PORT}' 2>/dev/null || echo "")
-
-  if [[ -z "${image_push_endpoint}" ]]; then
-    logger::error "Failed to retrieve ARTIFACTORY_JCR_HOST from env-settings ConfigMap in namespace ${namespace}"
+  registry_host=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_HOST}' 2>/dev/null || echo "")
+  if [[ -z "${registry_host}" ]]; then
+    logger::error "Failed to retrieve INTERNAL_IMAGE_REGISTRY_HOST from env-settings ConfigMap in namespace ${namespace}"
     return 1
   fi
 
-  if [[ -n "${image_push_port}" ]]; then
-    image_push_endpoint="${image_push_endpoint}:${image_push_port}"
-  fi
-
-  echo "${image_push_endpoint}"
+  printf '%s' "${registry_host}"
 }
 
-pipelines::get_normalized_registry_url() {
-  local registry_url="${1}"
-  local registry_suffix="charts/nguiland"
-  local normalized_url="${registry_url%/}"
+pipelines::get_registry_insecure() {
+  local namespace="${1}"
+  local registry_insecure
 
-  if [[ "${normalized_url}" != "${registry_suffix}" && "${normalized_url}" != */${registry_suffix} ]]; then
-    normalized_url="${normalized_url}/${registry_suffix}"
+  registry_insecure=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_INSECURE}' 2>/dev/null || echo "")
+  if [[ "${registry_insecure}" != "true" && "${registry_insecure}" != "false" ]]; then
+    logger::error "INTERNAL_IMAGE_REGISTRY_INSECURE in env-settings must be true or false for namespace ${namespace}"
+    return 1
   fi
 
-  echo "${normalized_url}"
+  printf '%s' "${registry_insecure}"
+}
+
+pipelines::set_local_forgejo_host_alias() {
+  local namespace="${1}"
+  local manifest_path="${2}"
+
+  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
+    logger::error "Namespace and PipelineRun manifest path must be provided"
+    return 1
+  fi
+
+  if [[ "${namespace}" != "local" ]]; then
+    return 0
+  fi
+
+  local forgejo_host
+  forgejo_host=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.FORGEJO_HOST}' 2>/dev/null || echo "")
+  if [[ -z "${forgejo_host}" ]]; then
+    logger::error "Failed to retrieve FORGEJO_HOST from env-settings ConfigMap in namespace ${namespace}"
+    return 1
+  fi
+
+  if [[ "${forgejo_host}" != *".127.0.0.1.nip.io" ]]; then
+    return 0
+  fi
+
+  local ingress_ip
+  ingress_ip=$(kubectl get service ingress-nginx-controller -n "${namespace}" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+  if [[ -z "${ingress_ip}" || "${ingress_ip}" == "None" ]]; then
+    logger::error "Failed to retrieve the ingress-nginx-controller ClusterIP in namespace ${namespace}"
+    return 1
+  fi
+
+  logger::info "Routing ${forgejo_host} to in-cluster ingress ${ingress_ip} for the PipelineRun"
+  yq::edit ".spec.taskRunTemplate.podTemplate.hostAliases = ((.spec.taskRunTemplate.podTemplate.hostAliases // []) + [{\"ip\": \"${ingress_ip}\", \"hostnames\": [\"${forgejo_host}\"]}])" "${manifest_path}"
+}
+
+pipelines::set_registry_host_param() {
+  local namespace="${1}"
+  local manifest_path="${2}"
+
+  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
+    logger::error "Namespace and PipelineRun manifest path must be provided"
+    return 1
+  fi
+
+  local registry_host
+  registry_host=$(pipelines::get_registry_host "${namespace}")
+  pipelines::set_pipeline_param "registry-host" "${registry_host}" "${manifest_path}"
+  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
 }
 
 pipelines::set_docker_build_pipeline_params() {
@@ -90,22 +130,13 @@ pipelines::set_docker_build_pipeline_params() {
     return 1
   fi
 
-  local image_push_endpoint
-  image_push_endpoint=$(pipelines::get_image_push_endpoint "${namespace}")
-
-  if [[ -z "${image_push_endpoint}" ]]; then
-    return 1
-  fi
-
-  pipelines::set_pipeline_param "image-push-endpoint" "${image_push_endpoint}" "${manifest_path}"
+  pipelines::set_registry_host_param "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "always-build" "true" "${manifest_path}"
 
-  local oci_res
-  oci_res=$(pipelines::get_oci_registry_resource "${namespace}")
-  local skip_tls
-  skip_tls=$(echo "${oci_res}" | jq -r 'if .spec.insecure == true then "true" else "false" end')
+  local registry_insecure
+  registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
 
-  pipelines::set_pipeline_param "skip-tls" "${skip_tls}" "${manifest_path}"
+  pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
 }
 
 pipelines::set_oci_publish_pipeline_params() {
@@ -117,20 +148,10 @@ pipelines::set_oci_publish_pipeline_params() {
     return 1
   fi
 
-  local oci_res
-  oci_res=$(pipelines::get_oci_registry_resource "${namespace}")
-  local skip_tls
-  skip_tls=$(echo "${oci_res}" | jq -r 'if .spec.insecure == true then "true" else "false" end')
-  local registry_url
-  registry_url=$(echo "${oci_res}" | jq -r '.spec.url // ""')
-
-  pipelines::set_pipeline_param "skip-tls" "${skip_tls}" "${manifest_path}"
-
-  if [[ -n "${registry_url}" ]]; then
-    local normalized_url
-    normalized_url=$(pipelines::get_normalized_registry_url "${registry_url}")
-    pipelines::set_pipeline_param "registry" "${normalized_url}" "${manifest_path}"
-  fi
+  local registry_insecure
+  registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
+  pipelines::set_registry_host_param "${namespace}" "${manifest_path}"
+  pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
 }
 
 pipelines::wait_for_pipelinerun_completion() {

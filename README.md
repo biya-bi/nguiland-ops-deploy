@@ -7,8 +7,7 @@
 	  - [Adding host entries on the on-premises machine](#on-premises-host-entries).
 	  - [Setting up a kubernetes cluster on the on-premises machine](#kubernetes-on-premises).
 4. [Docker Desktop local cluster](#docker-desktop-local-cluster)
-5. [Artifactory](#artifactory)
-	  - [Generating join and master keys](#generating-join-and-master-keys)
+5. [Forgejo Registry](#forgejo-registry)
 6. [Pipelines](#pipelines)
 7. [Kubernetes Dashboard](#kubernetes-dashboard)
 8. [FluxCD UI](#fluxcd-ui)
@@ -45,9 +44,7 @@ Install nginx on the cloud virtual machine. An example configuration file is giv
 ### On-premises host entries
 On the on-premises machine, the below entries should be added to the /etc/hosts file:
 ```
-127.0.0.1 artifactory-jcr.${ENVIRONMENT}
 127.0.0.1 keycloak.${ENVIRONMENT}
-127.0.0.1 artifactory-oss.${ENVIRONMENT}
 127.0.0.1 angular-frontend.ostock
 127.0.0.1 gateway-service.ostock
 ```
@@ -55,13 +52,13 @@ On the on-premises machine, the below entries should be added to the /etc/hosts 
 1. Clone the git@github.com:biya-bi/nguiland-ops-deploy.git repository on the on-premises machine.
 2. At the root of the directory that was just cloned, run `./scripts/run.sh int <branch_name>`, replacing `<branch_name>` with the actual branch name. Note that we have specified the **int** cluster in the later command. Deployment on-premises requires that the cluster name in the command be **int**.
 3. After running `./scripts/run.sh int <branch_name>` on the server, do the following:
-	1. Use kubectl to expose services. The Wireguard client IP address should be used in port forwarding. For example, `kubectl port-forward svc/artifactory-jcr 9001:8082 -n infra --address=10.0.0.2`
-	2. Test artifactory-jcr and artifactory-oss port forwarding using the curl command. If the port forwarding loses connection to the pod after running the curl, restart the pods using a command similar to `kubectl rollout restart deployment <deployment_name> -n infra`, then test the curl again. If the curl now succeeds, stop kubectl port forwarding command for the given service and run step 1 again for the service in question.
+	1. Forgejo is exposed through the `forgejo-http` service. The Wireguard client IP address can be used when port-forwarding, for example: `kubectl port-forward svc/forgejo-http 9002:3000 -n int --address=10.0.0.2`.
+	2. Verify the forwarded endpoint with `curl http://10.0.0.2:9002`.
 ## Docker Desktop local cluster
 
 This setup was verified with Docker Desktop 4.93.0 using its kind-based Kubernetes cluster. It assumes the node is named `desktop-control-plane`, runs in a Docker container, and uses containerd with registry configuration under `/etc/containerd/certs.d`. Set `NGUILAND_DOCKER_DESKTOP_NODE` to override the node/container name; it defaults to `desktop-control-plane`. A different Docker Desktop or Kubernetes provider version may use a different node layout or registry configuration and should be verified separately; providers other than Docker Desktop need their own setup rather than this helper.
 
-The local cluster uses `host.docker.internal:80` for Artifactory image pulls. Docker Desktop routes containerd pulls through its internal registry mirror, so `scripts/docker-desktop.sh` installs a host-specific containerd route on the configured Docker Desktop node. `scripts/deploy.sh local local` applies this automatically; run the helper after Docker Desktop recreates the Kubernetes node:
+The local cluster uses `host.docker.internal:80` for Forgejo image pulls. Docker Desktop routes containerd pulls through its internal registry mirror, so `scripts/docker-desktop.sh` installs a host-specific containerd route on the configured Docker Desktop node. `scripts/deploy.sh local local` applies this automatically; run the helper after Docker Desktop recreates the Kubernetes node:
 
 ```bash
 ./scripts/docker-desktop.sh
@@ -71,12 +68,10 @@ The node-level setting is lost when Docker Desktop recreates the cluster.
 
 `NGUILAND_LOCAL_CLUSTER_PROVIDER` selects the provider for the `local` environment. It defaults to `docker_desktop`, which enables the setup above. Set it to another provider name to skip the Docker Desktop-specific setup; that provider still needs its own registry configuration. This setting is only used for the `local` environment, so provider-specific setup is never run for `dev`, `int`, or `prod`. `scripts/cluster-provider.sh` centralizes provider configuration and dispatches to the selected provider's setup.
 
-## Artifactory
-### Generating join and master keys
-Join and Master keys can be generated with the below command:
-```
-openssl rand -hex 32
-```
+## Forgejo Registry
+Forgejo provides the container-image and OCI chart registry used by deployment pipelines, alongside the package registries provisioned for CI. Tekton pushes through the in-cluster `INTERNAL_IMAGE_REGISTRY_HOST`; `INTERNAL_IMAGE_REGISTRY_INSECURE` controls HTTP/insecure transport for those pushes. `EXTERNAL_IMAGE_REGISTRY_HOST` remains the external endpoint used for image pulls and Flux registry reads. `scripts/deploy.sh` waits for Forgejo and its PAT provisioner, then builds the `git-event-listener` image once Tekton, its catalog, and the runner credentials are ready.
+
+The image-publishing PipelineRun uses a generated name and remains in the `cicd` namespace after completion. Each invocation of `scripts/deploy.sh` creates a fresh run, so failed runs can be retried without deleting the previous PipelineRun.
 
 ## Pipelines
 The pipeline directory contains manifests that can be used to manually launch pipelines. This can be done using commands of the form `kubectl apply -f <manifest_path>`. Note that most pipeline runs have an environment parameter which may have to be changed (or commented out) to match on the environment on which the deployment is made.
@@ -180,7 +175,7 @@ The main orchestrator for deployments. It handles Helm release suspensions, infr
 - **Usage**: `./scripts/deploy.sh <environment> <namespace>`
 
 ### port-forward.sh
-Manages background port-forwarding for core services like Keycloak and Artifactory. Includes a watchdog mechanism to ensure connectivity is maintained.
+Manages background port-forwarding for core services like Keycloak and Forgejo. Includes a watchdog mechanism to ensure connectivity is maintained.
 - **Key Variables**:
     - `NGUILAND_ENABLE_PORT_FORWARD`: Set to `true` or `false` to explicitly control behavior.
     - `NGUILAND_PORT_FORWARD_ADDRESS`: The bind address (defaults to `localhost`).

@@ -28,8 +28,7 @@ port_forward::set_mappings() {
 
     port_forward_mappings=(
       "9001:keycloak:${namespace}"
-      "9002:artifactory-jcr:${namespace}"
-      "9003:artifactory-oss:${namespace}"
+      "9002:forgejo-http:${namespace}"
     )
 }
 

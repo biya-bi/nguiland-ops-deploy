@@ -1,0 +1,60 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: publish-git-event-listener-image-
+  namespace: cicd
+spec:
+  pipelineRef:
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: go-docker
+      - name: namespace
+        value: tekton-catalog
+  taskRunTemplate:
+    podTemplate:
+      securityContext:
+        fsGroup: 65532
+    serviceAccountName: tekton-pipeline-runner
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        metadata:
+          labels:
+            tekton.dev/pvc-protection-finalizer: remove
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 100Mi
+    - name: flux-manifests
+      volumeClaimTemplate:
+        metadata:
+          labels:
+            tekton.dev/pvc-protection-finalizer: remove
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Mi
+    - name: docker-config
+      secret:
+        secretName: forgejo-docker-config
+    - name: ssh-directory
+      secret:
+        secretName: ssh-credentials
+  params:
+    - name: flux-gitrepo-namespace
+      value: cicd
+    - name: flux-gitrepo-name
+      value: git-event-listener
+    - name: context-dir
+      value: git-event-listener
+    - name: registry-repo
+      value: nguiland
+    - name: registry-subpath
+      value: apps/git-event-listener

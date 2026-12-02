@@ -36,7 +36,7 @@ docker_desktop::configure_registry() {
     return 1
   fi
 
-  logger::info "Configured Docker Desktop image pulls to bypass its global registry mirror for Artifactory."
+  logger::info "Configured Docker Desktop containerd to use the local Forgejo registry endpoint."
 }
 
 docker_desktop::configure() {

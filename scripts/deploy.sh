@@ -38,6 +38,19 @@ deploy::reconcile_git_event_listener_chart() {
   flux::reconcile_helm_chart "${namespace}" "${chart_name}"
 }
 
+deploy::publish_git_event_listener_image() {
+  local namespace="${1}"
+  local cicd_namespace="${2}"
+  local manifest_path="infra/go/git-event-listener.yaml"
+
+  flux::ensure_git_repository_ready "${cicd_namespace}" "git-event-listener" "10m"
+  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "secret" "forgejo-docker-config" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "secret" "ssh-credentials" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
+
+  pipelines::run_pipeline "${namespace}" "${cicd_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
+}
+
 deploy::run() {
   local environment="${1:-}"
   local namespace="${2:-}"
@@ -57,13 +70,12 @@ deploy::run() {
     port_forward_enabled=true
   fi
 
-  local jcr_release_name="artifactory-jcr"
-  local oss_release_name="artifactory-oss"
-  local postgres_release_name="postgres"
+  local forgejo_release_name="forgejo"
+  local forgejo_pat_provisioner_release_name="forgejo-pat-provisioner"
+  local postgres_kustomization_name="postgres"
   local chart_git_repo_name="nguiland-ops-helm"
-  local chart_repo_release_name="chart-repository"
-  local chart_repo_source_name="chart-repository"
   local cicd_namespace="cicd"
+  local tekton_catalog_namespace="tekton-catalog"
 
   # The projects Kustomization brings in project related resources,
   # so wait for it before proceeding.
@@ -78,76 +90,57 @@ deploy::run() {
   # materialized the internal HelmChart proxy objects.
   flux::ensure_git_repository_ready "${cicd_namespace}" "${chart_git_repo_name}" "10m"
 
-  local jcr_dependent_releases=()
+  local forgejo_dependent_releases=()
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
-    jcr_dependent_releases+=("$line")
-  done < <(flux::get_dependent_helmreleases "${namespace}" "${jcr_release_name}")
+    forgejo_dependent_releases+=("$line")
+  done < <(flux::get_dependent_helmreleases "${namespace}" "${forgejo_release_name}")
 
-  if [[ ${#jcr_dependent_releases[@]} -gt 0 ]]; then
-    flux::suspend_helmreleases "${namespace}" "${jcr_dependent_releases[@]}"
-    trap "flux::resume_helmreleases ${namespace} ${jcr_dependent_releases[*]:-} || true; deploy::cleanup_terminal" EXIT
+  if [[ ${#forgejo_dependent_releases[@]} -gt 0 ]]; then
+    flux::suspend_helmreleases "${namespace}" "${forgejo_dependent_releases[@]}"
+    trap "flux::resume_helmreleases ${namespace} ${forgejo_dependent_releases[*]:-} || true; deploy::cleanup_terminal" EXIT
   fi
 
-  # Ensure the internal chart repository is ready before the JCR registry (artifactory-jcr).
-  # This is the primary source for the postgres and artifactory-jcr charts.
-  flux::ensure_helm_release_ready "${namespace}" "${chart_repo_release_name}" "10m"
+  # Wait for the PostgreSQL Cluster Kustomization where this environment manages the database.
+  flux::ensure_kustomization_ready "${namespace}" "${postgres_kustomization_name}" "10m" "true"
 
-  # Force Flux to re-index the internal repository immediately so that
-  # the postgres and JCR charts are discovered without waiting for the 5m poll interval.
-  flux::reconcile_helm_repository "${namespace}" "${chart_repo_source_name}"
+  flux::ensure_helm_release_ready "${namespace}" "${forgejo_release_name}" "15m"
 
-  # Ensure the PostgreSQL database is functionally ready if it is
-  # deployed in this environment (local/int).
-  flux::ensure_helm_release_ready "${namespace}" "${postgres_release_name}" "10m" "true"
+  # The PAT provisioner depends on Forgejo but must run before the image publish.
+  if [[ " ${forgejo_dependent_releases[*]} " == *" ${forgejo_pat_provisioner_release_name} "* ]]; then
+    flux::resume_helmreleases "${namespace}" "${forgejo_pat_provisioner_release_name}"
+  fi
+  flux::ensure_helm_release_ready "${namespace}" "${forgejo_pat_provisioner_release_name}" "15m" "true"
 
-  # Ensure the registry is functionally ready to receive image and OCI pushes.
-  flux::ensure_helm_release_ready "${namespace}" "${jcr_release_name}" "15m"
-
-  # The tekton-cicd Kustomization creates the Tekton resources,
+  # The tekton-catalog Kustomization creates the Tekton resources,
   # so wait for it before working with Tekton pipelines.
-  flux::ensure_kustomization_ready "${namespace}" "tekton-cicd" "15m" "true"
+  flux::ensure_kustomization_ready "${namespace}" "tekton-catalog" "15m" "true"
+
+  flux::wait_for_helmrepository_exists "${namespace}" "oci-registry" "10m"
+  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "go-docker" "15m"
+  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "docker-build" "15m"
+  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-chart-oci-publish" "15m"
+
+  deploy::publish_git_event_listener_image "${namespace}" "${cicd_namespace}"
 
   local docker_build_manifest_path="infra/docker/build.yaml"
   local oci_publish_manifest_path="infra/oci/publish.yaml"
 
-  local pipeline_manifest_paths=()
-  pipeline_manifest_paths+=("${docker_build_manifest_path}")
-  pipeline_manifest_paths+=("${oci_publish_manifest_path}")
-
-  local pipeline_name
-  local relative_path
-  for relative_path in "${pipeline_manifest_paths[@]}"; do
-    pipeline_name=$(pipelines::get_pipeline_name "$relative_path")
-    pipelines::wait_for_pipeline_exists "${cicd_namespace}" "${pipeline_name}" "15m"
-  done
-
-  # Before running the docker-publish pipeline, we need to start a port-forward
-  # for artifactory-jcr so that the pipeline does not fail. This is particularly
-  # important on environments (such as int) with Wireguard
   if [[ "$port_forward_enabled" == "true" ]]; then
     local port_forward_address="${NGUILAND_PORT_FORWARD_ADDRESS:-localhost}"
-    port_forward::start_by_name "${port_forward_address}" "${jcr_release_name}" "${namespace}"
+    port_forward::start_by_name "${port_forward_address}" "forgejo-http" "${namespace}"
   fi
 
   pipelines::run_docker_build_pipeline "${namespace}" "${cicd_namespace}" "${docker_build_manifest_path}"
   pipelines::run_oci_publish_pipeline "${namespace}" "${cicd_namespace}" "${oci_publish_manifest_path}"
 
-  flux::wait_for_helmrepository_exists "${namespace}" "oci-registry" "10m"
   deploy::reconcile_git_event_listener_chart "${namespace}"
 
-  # Resume dependent releases after artifactory-jcr is ready and the
-  # helm-chart-oci-publish pipeline succeeded so that dependents that
-  # pull their Helm charts from artifactory-jcr can pull them successfully.
-  if [[ ${#jcr_dependent_releases[@]} -gt 0 ]]; then
-    flux::resume_helmreleases "${namespace}" "${jcr_dependent_releases[@]}"
+  # Resume chart consumers after the OCI publish pipeline has completed.
+  if [[ ${#forgejo_dependent_releases[@]} -gt 0 ]]; then
+    flux::resume_helmreleases "${namespace}" "${forgejo_dependent_releases[@]}"
   fi
 
-  # Ensure the OSS release is functionally ready if it is deployed in this
-  # environment (local/int).
-  flux::ensure_helm_release_ready "${namespace}" "${oss_release_name}" "15m" "true"
-
-  # Ensure the git-event-listener release is ready.
   flux::ensure_helm_release_ready "${namespace}" "git-event-listener" "15m" "true"
 
   # Ensure the common kustomization is ready.
