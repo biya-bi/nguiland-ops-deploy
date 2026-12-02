@@ -25,7 +25,7 @@ spec:
     podTemplate:
       securityContext:
         fsGroup: 65532
-    serviceAccountName: tekton-pipeline
+    serviceAccountName: tekton-pipeline-runner
   timeouts:
     pipeline: 1h0m0s
   workspaces:

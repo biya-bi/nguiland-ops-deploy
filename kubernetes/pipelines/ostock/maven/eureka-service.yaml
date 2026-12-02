@@ -16,7 +16,7 @@ spec:
   podTemplate:
     securityContext:
       fsGroup: 65532
-  serviceAccountName: tekton-pipeline
+  serviceAccountName: tekton-pipeline-runner
   workspaces:
   - name: maven-source
     volumeClaimTemplate:
