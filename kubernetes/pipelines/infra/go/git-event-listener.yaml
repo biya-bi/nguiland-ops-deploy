@@ -2,7 +2,7 @@ apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
   generateName: publish-git-event-listener-image-
-  namespace: cicd
+  namespace: platform
 spec:
   pipelineRef:
     resolver: cluster
@@ -43,18 +43,18 @@ spec:
               storage: 10Mi
     - name: docker-config
       secret:
-        secretName: forgejo-docker-config
+        secretName: bootstrap-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials
   params:
     - name: flux-gitrepo-namespace
-      value: cicd
+      value: platform
     - name: flux-gitrepo-name
-      value: git-event-listener
+      value: apps-git-event-listener
     - name: context-dir
-      value: git-event-listener
+      value: .
     - name: registry-repo
-      value: nguiland
+      value: platform
     - name: registry-subpath
       value: apps/git-event-listener

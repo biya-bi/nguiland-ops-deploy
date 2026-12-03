@@ -40,15 +40,15 @@ deploy::reconcile_git_event_listener_chart() {
 
 deploy::publish_git_event_listener_image() {
   local namespace="${1}"
-  local cicd_namespace="${2}"
+  local platform_namespace="${2}"
   local manifest_path="infra/go/git-event-listener.yaml"
 
-  flux::ensure_git_repository_ready "${cicd_namespace}" "git-event-listener" "10m"
-  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "secret" "forgejo-docker-config" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "secret" "ssh-credentials" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${cicd_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
+  flux::ensure_git_repository_ready "${platform_namespace}" "apps-git-event-listener" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
 
-  pipelines::run_pipeline "${namespace}" "${cicd_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
+  pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
 }
 
 deploy::run() {
@@ -76,6 +76,7 @@ deploy::run() {
   local chart_git_repo_name="nguiland-ops-helm"
   local cicd_namespace="cicd"
   local tekton_catalog_namespace="tekton-catalog"
+  local platform_namespace="platform"
 
   # The projects Kustomization brings in project related resources,
   # so wait for it before proceeding.
@@ -121,7 +122,7 @@ deploy::run() {
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "docker-build" "15m"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-chart-oci-publish" "15m"
 
-  deploy::publish_git_event_listener_image "${namespace}" "${cicd_namespace}"
+  deploy::publish_git_event_listener_image "${namespace}" "${platform_namespace}"
 
   local docker_build_manifest_path="infra/docker/build.yaml"
   local oci_publish_manifest_path="infra/oci/publish.yaml"

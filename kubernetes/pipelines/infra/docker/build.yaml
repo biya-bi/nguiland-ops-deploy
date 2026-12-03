@@ -3,7 +3,7 @@ kind: PipelineRun
 metadata:
   annotations: {}
   generateName: docker-build-run-
-  namespace: cicd
+  namespace: platform
 spec:
   params:
     - name: flux-gitrepo-namespace
@@ -63,7 +63,7 @@ spec:
         status: {}
     - name: docker-config
       secret:
-        secretName: forgejo-docker-config
+        secretName: bootstrap-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials
