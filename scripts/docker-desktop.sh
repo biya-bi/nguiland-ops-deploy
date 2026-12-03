@@ -64,50 +64,106 @@ docker_desktop::configure_registry() {
 docker_desktop::configure_registry_auth() {
   local node_container="${NGUILAND_DOCKER_DESKTOP_NODE:-desktop-control-plane}"
   local token_realm_host="forgejo.127.0.0.1.nip.io"
-  local ingress_controller_ip
+  local expected_rewrite="rewrite name exact ${token_realm_host} ingress-nginx-controller.local.svc.cluster.local"
+  local upstream_dns_servers
+  local expected_forward
+  local requested_at
+  local reconcile_deadline
+  local forward_configured=false
+  local cluster_dns_ip
+  local corefile
   local root_ca_base64
 
   if ! docker_desktop::require_node_container "${node_container}"; then
     return 1
   fi
 
-  if ! kubectl wait --for=create configmap/ingress-controller-vars -n local --timeout=10m >/dev/null; then
-    logger::error "Timed out waiting for ConfigMap local/ingress-controller-vars."
+  if ! kubectl wait --for=condition=Ready kustomization/common -n local --timeout=10m >/dev/null; then
+    logger::error "Timed out waiting for Kustomization local/common."
     return 1
   fi
   if ! kubectl wait --for=create secret/root-ca -n local --timeout=10m >/dev/null; then
     logger::error "Timed out waiting for Secret local/root-ca."
     return 1
   fi
-
-  ingress_controller_ip=$(kubectl get configmap ingress-controller-vars -n local -o jsonpath='{.data.INGRESS_CONTROLLER_IP}')
-  if [[ ! "${ingress_controller_ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-    logger::error "ConfigMap local/ingress-controller-vars has an invalid INGRESS_CONTROLLER_IP."
+  if ! kubectl wait --for=create service/kube-dns -n kube-system --timeout=10m >/dev/null; then
+    logger::error "Timed out waiting for Service kube-system/kube-dns."
     return 1
   fi
 
-  if ! docker exec -i "${node_container}" sh -s -- "${ingress_controller_ip}" "${token_realm_host}" <<'NODE_SCRIPT'
+  corefile=$(kubectl get configmap coredns -n kube-system -o jsonpath='{.data.Corefile}')
+  if [[ "${corefile}" != *"${expected_rewrite}"* ]]; then
+    logger::error "CoreDNS is missing the local Forgejo token-realm rewrite."
+    return 1
+  fi
+
+  if kubectl get configmap local-dns -n local >/dev/null 2>&1; then
+    if ! upstream_dns_servers=$(kubectl get configmap local-dns -n local -o jsonpath='{.data.LOCAL_DNS_SERVER}'); then
+      logger::error "Failed to read the local DNS upstream from ConfigMap local/local-dns."
+      return 1
+    fi
+  else
+    if ! upstream_dns_servers=$(docker exec -i "${node_container}" sh -s <<'NODE_SCRIPT'
 set -eu
-
-ingress_ip="$1"
-token_realm_host="$2"
-tmp_file=$(mktemp)
-trap 'rm -f "$tmp_file"' EXIT
-
-awk -v hostname="$token_realm_host" '
-  {
-    found = 0
-    for (i = 2; i <= NF; i++) {
-      if ($i == hostname) found = 1
-    }
-    if (!found) print
-  }
-' /etc/hosts > "$tmp_file"
-printf "%s\t%s\n" "$ingress_ip" "$token_realm_host" >> "$tmp_file"
-cat "$tmp_file" > /etc/hosts
+awk '$1 == "nameserver" { if (servers != "") servers = servers " "; servers = servers $2 } END { print servers }' /etc/resolv.conf
 NODE_SCRIPT
-  then
-    logger::error "Failed to configure the Docker Desktop node's Forgejo token-realm host mapping."
+); then
+      logger::error "Failed to read the Docker Desktop node's current DNS upstream."
+      return 1
+    fi
+  fi
+
+  upstream_dns_servers=$(printf '%s' "${upstream_dns_servers}" | awk '{$1 = $1; print}')
+  if [[ -z "${upstream_dns_servers}" || ! "${upstream_dns_servers}" =~ ^[0-9A-Fa-f:.[:space:]]+$ ]]; then
+    logger::error "The Docker Desktop node has no valid DNS upstream in /etc/resolv.conf."
+    return 1
+  fi
+
+  cluster_dns_ip=$(kubectl get service kube-dns -n kube-system -o jsonpath='{.spec.clusterIP}')
+  if [[ ! "${cluster_dns_ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    logger::error "Service kube-system/kube-dns has an invalid ClusterIP."
+    return 1
+  fi
+  if [[ " ${upstream_dns_servers} " == *" ${cluster_dns_ip} "* ]]; then
+    logger::error "The Docker Desktop node already uses kube-dns as its resolver, but the original DNS upstream is unavailable."
+    return 1
+  fi
+
+  expected_forward="forward . ${upstream_dns_servers} {"
+  if [[ "${corefile}" != *"${expected_forward}"* ]]; then
+    if ! kubectl create configmap local-dns -n local --from-literal="LOCAL_DNS_SERVER=${upstream_dns_servers}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; then
+      logger::error "Failed to publish the local DNS upstream to Flux."
+      return 1
+    fi
+
+    requested_at=$(date +%s)
+    if ! kubectl patch kustomization common -n local --type merge -p "{\"metadata\":{\"annotations\":{\"reconcile.toolkit.fluxcd.io/requestedAt\":\"${requested_at}\"}}}" >/dev/null; then
+      logger::error "Failed to request reconciliation of Kustomization local/common."
+      return 1
+    fi
+
+    reconcile_deadline=$((SECONDS + 600))
+    while ((SECONDS < reconcile_deadline)); do
+      if corefile=$(kubectl get configmap coredns -n kube-system -o jsonpath='{.data.Corefile}') && [[ "${corefile}" == *"${expected_forward}"* ]]; then
+        forward_configured=true
+        break
+      fi
+      sleep 2
+    done
+
+    if [[ "${forward_configured}" != true ]]; then
+      logger::error "Flux did not configure CoreDNS to forward through the Docker Desktop node's DNS upstream."
+      return 1
+    fi
+
+    if ! kubectl rollout restart deployment/coredns -n kube-system >/dev/null || ! kubectl rollout status deployment/coredns -n kube-system --timeout=5m >/dev/null; then
+      logger::error "Failed to restart CoreDNS with the discovered Docker Desktop DNS upstream."
+      return 1
+    fi
+  fi
+
+  if ! docker exec "${node_container}" sh -ec 'printf "nameserver %s\noptions ndots:0\n" "$1" > /etc/resolv.conf' sh "${cluster_dns_ip}"; then
+    logger::error "Failed to configure the Docker Desktop node to use cluster DNS."
     return 1
   fi
 
@@ -127,7 +183,7 @@ NODE_SCRIPT
     return 1
   fi
 
-  logger::info "Configured Docker Desktop containerd DNS and CA trust for Forgejo image pulls."
+  logger::info "Configured Docker Desktop node DNS and containerd CA trust for Forgejo image pulls."
 }
 
 docker_desktop::configure() {
