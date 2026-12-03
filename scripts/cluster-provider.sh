@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 
-cluster_provider::configure() {
+cluster_provider::get_provider() {
   local environment="${1:-}"
   local normalized_environment
-  local provider
 
-  normalized_environment=$(echo "${environment}" | tr '[:upper:]' '[:lower:]' | xargs)
-  provider=$(echo "${NGUILAND_LOCAL_CLUSTER_PROVIDER:-docker_desktop}" | tr '[:upper:]' '[:lower:]' | xargs)
+  normalized_environment=$(printf '%s\n' "${environment}" | tr '[:upper:]' '[:lower:]' | xargs)
 
   if [[ "${normalized_environment}" != "local" ]]; then
+    return
+  fi
+
+  printf '%s\n' "${NGUILAND_LOCAL_CLUSTER_PROVIDER:-docker_desktop}" |
+    tr '[:upper:]' '[:lower:]' |
+    xargs
+}
+
+cluster_provider::configure() {
+  local provider
+  provider=$(cluster_provider::get_provider "${1:-}")
+
+  if [[ -z "${provider}" ]]; then
     return 0
   fi
 
@@ -23,14 +34,10 @@ cluster_provider::configure() {
 }
 
 cluster_provider::configure_registry_auth() {
-  local environment="${1:-}"
-  local normalized_environment
   local provider
+  provider=$(cluster_provider::get_provider "${1:-}")
 
-  normalized_environment=$(echo "${environment}" | tr '[:upper:]' '[:lower:]' | xargs)
-  provider=$(echo "${NGUILAND_LOCAL_CLUSTER_PROVIDER:-docker_desktop}" | tr '[:upper:]' '[:lower:]' | xargs)
-
-  if [[ "${normalized_environment}" != "local" ]]; then
+  if [[ -z "${provider}" ]]; then
     return 0
   fi
 
