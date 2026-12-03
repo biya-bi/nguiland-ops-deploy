@@ -1,0 +1,60 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: publish-git-event-listener-chart-
+  namespace: platform
+spec:
+  pipelineRef:
+    resolver: cluster
+    params:
+      - name: kind
+        value: pipeline
+      - name: name
+        value: helm-publish
+      - name: namespace
+        value: tekton-catalog
+  taskRunTemplate:
+    podTemplate:
+      securityContext:
+        fsGroup: 65532
+    serviceAccountName: tekton-pipeline-runner
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        metadata:
+          labels:
+            tekton.dev/pvc-protection-finalizer: remove
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 100Mi
+    - name: flux-manifests
+      volumeClaimTemplate:
+        metadata:
+          labels:
+            tekton.dev/pvc-protection-finalizer: remove
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Mi
+    - name: docker-config
+      secret:
+        secretName: bootstrap-docker-config
+    - name: ssh-directory
+      secret:
+        secretName: ssh-credentials
+  params:
+    - name: flux-gitrepo-namespace
+      value: platform
+    - name: flux-gitrepo-name
+      value: charts-git-event-listener
+    - name: chart-context
+      value: .
+    - name: registry-repo
+      value: platform
+    - name: registry-subpath
+      value: charts

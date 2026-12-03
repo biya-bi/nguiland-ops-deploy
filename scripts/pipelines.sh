@@ -139,6 +139,62 @@ pipelines::set_docker_build_pipeline_params() {
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
 }
 
+pipelines::get_registry_ca_secret_name() {
+  local namespace="${1}"
+  local registry_ca_secret
+
+  if ! registry_ca_secret=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_CA_SECRET}'); then
+    logger::error "Failed to retrieve INTERNAL_IMAGE_REGISTRY_CA_SECRET from env-settings ConfigMap in namespace ${namespace}"
+    return 1
+  fi
+
+  printf '%s' "${registry_ca_secret}"
+}
+
+pipelines::get_registry_ca_bundle() {
+  local namespace="${1}"
+  local secret_name="${2}"
+  local registry_ca_bundle
+
+  if ! registry_ca_bundle=$(kubectl get secret "${secret_name}" -n "${namespace}" -o jsonpath='{.data.ca\.crt}'); then
+    logger::error "Failed to retrieve CA certificate from Secret ${secret_name} in namespace ${namespace}"
+    return 1
+  fi
+  if [[ -z "${registry_ca_bundle}" ]]; then
+    logger::error "CA certificate is missing from Secret ${secret_name} in namespace ${namespace}"
+    return 1
+  fi
+
+  printf '%s' "${registry_ca_bundle}"
+}
+
+pipelines::set_registry_ca_bundle_param() {
+  local namespace="${1}"
+  local manifest_path="${2}"
+
+  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
+    logger::error "Namespace and PipelineRun manifest path must be provided"
+    return 1
+  fi
+
+  local registry_ca_secret
+  if ! registry_ca_secret=$(pipelines::get_registry_ca_secret_name "${namespace}"); then
+    return 1
+  fi
+  if [[ -z "${registry_ca_secret}" ]]; then
+    logger::info "No additional registry CA configured for namespace ${namespace}; using the system trust store"
+    return 0
+  fi
+
+  local registry_ca_bundle
+  if ! registry_ca_bundle=$(pipelines::get_registry_ca_bundle "${namespace}" "${registry_ca_secret}"); then
+    return 1
+  fi
+
+  logger::info "Adding CA certificate from Secret ${registry_ca_secret} in namespace ${namespace} to the PipelineRun"
+  yq::edit ".spec.params |= (map(select(.name != \"registry-ca-bundle\")) + [{\"name\": \"registry-ca-bundle\", \"value\": \"${registry_ca_bundle}\"}])" "${manifest_path}"
+}
+
 pipelines::set_oci_publish_pipeline_params() {
   local namespace="${1}"
   local manifest_path="${2}"
@@ -152,6 +208,7 @@ pipelines::set_oci_publish_pipeline_params() {
   registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
   pipelines::set_registry_host_param "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
+  pipelines::set_registry_ca_bundle_param "${namespace}" "${manifest_path}"
 }
 
 pipelines::wait_for_pipelinerun_completion() {

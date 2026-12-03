@@ -51,6 +51,19 @@ deploy::publish_git_event_listener_image() {
   pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
 }
 
+deploy::publish_git_event_listener_chart() {
+  local namespace="${1}"
+  local platform_namespace="${2}"
+  local manifest_path="infra/helm/git-event-listener.yaml"
+
+  flux::ensure_git_repository_ready "${platform_namespace}" "charts-git-event-listener" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
+
+  pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_oci_publish_pipeline_params"
+}
+
 deploy::run() {
   local environment="${1:-}"
   local namespace="${2:-}"
@@ -120,9 +133,11 @@ deploy::run() {
   flux::wait_for_helmrepository_exists "${namespace}" "oci-registry" "10m"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "go-docker" "15m"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "docker-build" "15m"
+  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-publish" "15m"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-chart-oci-publish" "15m"
 
   deploy::publish_git_event_listener_image "${namespace}" "${platform_namespace}"
+  deploy::publish_git_event_listener_chart "${namespace}" "${platform_namespace}"
 
   local docker_build_manifest_path="infra/docker/build.yaml"
   local oci_publish_manifest_path="infra/oci/publish.yaml"
