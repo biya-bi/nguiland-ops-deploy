@@ -128,6 +128,9 @@ deploy::run() {
   fi
   flux::ensure_helm_release_ready "${namespace}" "${forgejo_pat_provisioner_release_name}" "15m" "true"
 
+  # Kubelet image pulls happen on the node before a pod can use hostAliases.
+  cluster_provider::configure_registry_auth "${environment}"
+
   # The tekton-catalog Kustomization creates the Tekton resources,
   # so wait for it before working with Tekton pipelines.
   flux::ensure_kustomization_ready "${namespace}" "tekton-catalog" "15m" "true"
