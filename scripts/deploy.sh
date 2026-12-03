@@ -38,16 +38,22 @@ deploy::reconcile_git_event_listener_chart() {
   flux::reconcile_helm_chart "${namespace}" "${chart_name}"
 }
 
+deploy::wait_for_pipelinerun_dependencies() {
+  local platform_namespace="${1}"
+  local git_repository_name="${2}"
+
+  flux::ensure_git_repository_ready "${platform_namespace}" "${git_repository_name}" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
+}
+
 deploy::publish_git_event_listener_image() {
   local namespace="${1}"
   local platform_namespace="${2}"
   local manifest_path="infra/go/git-event-listener.yaml"
 
-  flux::ensure_git_repository_ready "${platform_namespace}" "apps-git-event-listener" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
-
+  deploy::wait_for_pipelinerun_dependencies "${platform_namespace}" "apps-git-event-listener"
   pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
 }
 
@@ -56,11 +62,7 @@ deploy::publish_git_event_listener_chart() {
   local platform_namespace="${2}"
   local manifest_path="infra/helm/git-event-listener.yaml"
 
-  flux::ensure_git_repository_ready "${platform_namespace}" "charts-git-event-listener" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
-
+  deploy::wait_for_pipelinerun_dependencies "${platform_namespace}" "charts-git-event-listener"
   pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_oci_publish_pipeline_params"
 }
 
