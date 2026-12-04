@@ -58,41 +58,6 @@ pipelines::get_registry_insecure() {
   printf '%s' "${registry_insecure}"
 }
 
-pipelines::set_local_forgejo_host_alias() {
-  local namespace="${1}"
-  local manifest_path="${2}"
-
-  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
-    logger::error "Namespace and PipelineRun manifest path must be provided"
-    return 1
-  fi
-
-  if [[ "${namespace}" != "local" ]]; then
-    return 0
-  fi
-
-  local forgejo_host
-  forgejo_host=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.FORGEJO_HOST}' 2>/dev/null || echo "")
-  if [[ -z "${forgejo_host}" ]]; then
-    logger::error "Failed to retrieve FORGEJO_HOST from env-settings ConfigMap in namespace ${namespace}"
-    return 1
-  fi
-
-  if [[ "${forgejo_host}" != *".127.0.0.1.nip.io" ]]; then
-    return 0
-  fi
-
-  local ingress_ip
-  ingress_ip=$(kubectl get service ingress-nginx-controller -n "${namespace}" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
-  if [[ -z "${ingress_ip}" || "${ingress_ip}" == "None" ]]; then
-    logger::error "Failed to retrieve the ingress-nginx-controller ClusterIP in namespace ${namespace}"
-    return 1
-  fi
-
-  logger::info "Routing ${forgejo_host} to in-cluster ingress ${ingress_ip} for the PipelineRun"
-  yq::edit ".spec.taskRunTemplate.podTemplate.hostAliases = ((.spec.taskRunTemplate.podTemplate.hostAliases // []) + [{\"ip\": \"${ingress_ip}\", \"hostnames\": [\"${forgejo_host}\"]}])" "${manifest_path}"
-}
-
 pipelines::set_docker_build_pipeline_params() {
   local namespace="${1}"
   local manifest_path="${2}"
@@ -102,7 +67,6 @@ pipelines::set_docker_build_pipeline_params() {
     return 1
   fi
 
-  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "always-build" "true" "${manifest_path}"
 
   local registry_insecure
@@ -178,7 +142,6 @@ pipelines::set_oci_publish_pipeline_params() {
 
   local registry_insecure
   registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
-  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
   pipelines::set_registry_ca_bundle_param "${namespace}" "${manifest_path}"
 }
