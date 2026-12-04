@@ -45,19 +45,6 @@ pipelines::set_pipeline_param() {
   yq::edit ".spec.params |= (map(select(.name != \"${name}\")) + [{\"name\": \"${name}\", \"value\": \"${value}\"}])" "${manifest_path}"
 }
 
-pipelines::get_registry_host() {
-  local namespace="${1}"
-  local registry_host
-
-  registry_host=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_HOST}' 2>/dev/null || echo "")
-  if [[ -z "${registry_host}" ]]; then
-    logger::error "Failed to retrieve INTERNAL_IMAGE_REGISTRY_HOST from env-settings ConfigMap in namespace ${namespace}"
-    return 1
-  fi
-
-  printf '%s' "${registry_host}"
-}
-
 pipelines::get_registry_insecure() {
   local namespace="${1}"
   local registry_insecure
@@ -106,21 +93,6 @@ pipelines::set_local_forgejo_host_alias() {
   yq::edit ".spec.taskRunTemplate.podTemplate.hostAliases = ((.spec.taskRunTemplate.podTemplate.hostAliases // []) + [{\"ip\": \"${ingress_ip}\", \"hostnames\": [\"${forgejo_host}\"]}])" "${manifest_path}"
 }
 
-pipelines::set_registry_host_param() {
-  local namespace="${1}"
-  local manifest_path="${2}"
-
-  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
-    logger::error "Namespace and PipelineRun manifest path must be provided"
-    return 1
-  fi
-
-  local registry_host
-  registry_host=$(pipelines::get_registry_host "${namespace}")
-  pipelines::set_pipeline_param "registry-host" "${registry_host}" "${manifest_path}"
-  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
-}
-
 pipelines::set_docker_build_pipeline_params() {
   local namespace="${1}"
   local manifest_path="${2}"
@@ -130,7 +102,7 @@ pipelines::set_docker_build_pipeline_params() {
     return 1
   fi
 
-  pipelines::set_registry_host_param "${namespace}" "${manifest_path}"
+  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "always-build" "true" "${manifest_path}"
 
   local registry_insecure
@@ -206,7 +178,7 @@ pipelines::set_oci_publish_pipeline_params() {
 
   local registry_insecure
   registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
-  pipelines::set_registry_host_param "${namespace}" "${manifest_path}"
+  pipelines::set_local_forgejo_host_alias "${namespace}" "${manifest_path}"
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
   pipelines::set_registry_ca_bundle_param "${namespace}" "${manifest_path}"
 }

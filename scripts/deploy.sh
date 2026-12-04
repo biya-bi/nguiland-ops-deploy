@@ -54,7 +54,7 @@ deploy::publish_git_event_listener_image() {
   local manifest_path="infra/go/git-event-listener.yaml"
 
   deploy::wait_for_pipelinerun_dependencies "${platform_namespace}" "apps-git-event-listener"
-  pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_registry_host_param"
+  pipelines::run_pipeline "${namespace}" "${platform_namespace}" "${manifest_path}" "pipelines::set_local_forgejo_host_alias"
 }
 
 deploy::publish_git_event_listener_chart() {
