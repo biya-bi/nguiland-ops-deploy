@@ -15,7 +15,7 @@ spec:
     - name: always-build
       value: "false"
     - name: registry-repo
-      value: nguiland
+      value: platform
     - name: registry-subpath
       value: org.nguiland.infra
   pipelineRef:
@@ -63,7 +63,7 @@ spec:
         status: {}
     - name: docker-config
       secret:
-        secretName: bootstrap-docker-config
+        secretName: forgejo-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials

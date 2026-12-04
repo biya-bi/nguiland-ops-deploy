@@ -43,7 +43,7 @@ deploy::wait_for_pipelinerun_dependencies() {
   local git_repository_name="${2}"
 
   flux::ensure_git_repository_ready "${platform_namespace}" "${git_repository_name}" "10m"
-  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "bootstrap-docker-config" "exists" "10m"
+  wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "forgejo-docker-config" "exists" "10m"
   wait_k8s_resource::wait_for_resource "${platform_namespace}" "secret" "ssh-credentials" "exists" "10m"
   wait_k8s_resource::wait_for_resource "${platform_namespace}" "serviceaccount" "tekton-pipeline-runner" "exists" "10m"
 }
@@ -87,11 +87,17 @@ deploy::run() {
 
   local forgejo_release_name="forgejo"
   local forgejo_pat_provisioner_release_name="forgejo-pat-provisioner"
+  local ingress_ip_discoverer_release_name="ingress-ip-discoverer"
   local postgres_kustomization_name="postgres"
   local chart_git_repo_name="nguiland-ops-helm"
   local cicd_namespace="cicd"
   local tekton_catalog_namespace="tekton-catalog"
   local platform_namespace="platform"
+
+  # The local ingress IP is consumed by other common resources, so ensure the
+  # discoverer has populated it before proceeding with the rest of the deploy.
+  flux::ensure_kustomization_ready "${namespace}" "common" "15m"
+  flux::ensure_helm_release_ready "${namespace}" "${ingress_ip_discoverer_release_name}" "15m" "true"
 
   # The projects Kustomization brings in project related resources,
   # so wait for it before proceeding.
@@ -152,8 +158,8 @@ deploy::run() {
     port_forward::start_by_name "${port_forward_address}" "forgejo-http" "${namespace}"
   fi
 
-  pipelines::run_docker_build_pipeline "${namespace}" "${cicd_namespace}" "${docker_build_manifest_path}"
-  pipelines::run_oci_publish_pipeline "${namespace}" "${cicd_namespace}" "${oci_publish_manifest_path}"
+  pipelines::run_docker_build_pipeline "${namespace}" "${platform_namespace}" "${docker_build_manifest_path}"
+  pipelines::run_oci_publish_pipeline "${namespace}" "${platform_namespace}" "${oci_publish_manifest_path}"
 
   deploy::reconcile_git_event_listener_chart "${namespace}"
 

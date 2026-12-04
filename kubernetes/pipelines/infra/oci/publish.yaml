@@ -15,7 +15,7 @@ spec:
     - name: excluded-charts
       value: cronjob-common
     - name: registry-repo
-      value: nguiland
+      value: platform
     - name: registry-subpath
       value: charts/nguiland
   pipelineRef:
@@ -63,7 +63,7 @@ spec:
         status: {}
     - name: docker-config
       secret:
-        secretName: bootstrap-docker-config
+        secretName: forgejo-docker-config
     - name: ssh-directory
       secret:
         secretName: ssh-credentials
