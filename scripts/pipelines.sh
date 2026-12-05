@@ -49,9 +49,9 @@ pipelines::get_registry_insecure() {
   local namespace="${1}"
   local registry_insecure
 
-  registry_insecure=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_INSECURE}' 2>/dev/null || echo "")
+  registry_insecure=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.IMAGE_REGISTRY_INSECURE}' 2>/dev/null || echo "")
   if [[ "${registry_insecure}" != "true" && "${registry_insecure}" != "false" ]]; then
-    logger::error "INTERNAL_IMAGE_REGISTRY_INSECURE in env-settings must be true or false for namespace ${namespace}"
+    logger::error "IMAGE_REGISTRY_INSECURE in env-settings must be true or false for namespace ${namespace}"
     return 1
   fi
 
