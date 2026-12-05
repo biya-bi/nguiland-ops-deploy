@@ -2,7 +2,7 @@ apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
   generateName: publish-git-event-listener-image-
-  namespace: platform
+  namespace: ${BOOTSTRAP_NAMESPACE}
 spec:
   pipelineRef:
     resolver: cluster
@@ -49,12 +49,12 @@ spec:
         secretName: ssh-credentials
   params:
     - name: flux-gitrepo-namespace
-      value: platform
+      value: ${BOOTSTRAP_NAMESPACE}
     - name: flux-gitrepo-name
       value: apps-git-event-listener
     - name: context-dir
       value: .
     - name: registry-repo
-      value: platform
+      value: ${BOOTSTRAP_ORGANIZATION}
     - name: registry-subpath
       value: apps/git-event-listener

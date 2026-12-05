@@ -75,62 +75,6 @@ pipelines::set_docker_build_pipeline_params() {
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
 }
 
-pipelines::get_registry_ca_secret_name() {
-  local namespace="${1}"
-  local registry_ca_secret
-
-  if ! registry_ca_secret=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.INTERNAL_IMAGE_REGISTRY_CA_SECRET}'); then
-    logger::error "Failed to retrieve INTERNAL_IMAGE_REGISTRY_CA_SECRET from env-settings ConfigMap in namespace ${namespace}"
-    return 1
-  fi
-
-  printf '%s' "${registry_ca_secret}"
-}
-
-pipelines::get_registry_ca_bundle() {
-  local namespace="${1}"
-  local secret_name="${2}"
-  local registry_ca_bundle
-
-  if ! registry_ca_bundle=$(kubectl get secret "${secret_name}" -n "${namespace}" -o jsonpath='{.data.ca\.crt}'); then
-    logger::error "Failed to retrieve CA certificate from Secret ${secret_name} in namespace ${namespace}"
-    return 1
-  fi
-  if [[ -z "${registry_ca_bundle}" ]]; then
-    logger::error "CA certificate is missing from Secret ${secret_name} in namespace ${namespace}"
-    return 1
-  fi
-
-  printf '%s' "${registry_ca_bundle}"
-}
-
-pipelines::set_registry_ca_bundle_param() {
-  local namespace="${1}"
-  local manifest_path="${2}"
-
-  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
-    logger::error "Namespace and PipelineRun manifest path must be provided"
-    return 1
-  fi
-
-  local registry_ca_secret
-  if ! registry_ca_secret=$(pipelines::get_registry_ca_secret_name "${namespace}"); then
-    return 1
-  fi
-  if [[ -z "${registry_ca_secret}" ]]; then
-    logger::info "No additional registry CA configured for namespace ${namespace}; using the system trust store"
-    return 0
-  fi
-
-  local registry_ca_bundle
-  if ! registry_ca_bundle=$(pipelines::get_registry_ca_bundle "${namespace}" "${registry_ca_secret}"); then
-    return 1
-  fi
-
-  logger::info "Adding CA certificate from Secret ${registry_ca_secret} in namespace ${namespace} to the PipelineRun"
-  yq::edit ".spec.params |= (map(select(.name != \"registry-ca-bundle\")) + [{\"name\": \"registry-ca-bundle\", \"value\": \"${registry_ca_bundle}\"}])" "${manifest_path}"
-}
-
 pipelines::set_oci_publish_pipeline_params() {
   local namespace="${1}"
   local manifest_path="${2}"
@@ -143,7 +87,6 @@ pipelines::set_oci_publish_pipeline_params() {
   local registry_insecure
   registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
   pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
-  pipelines::set_registry_ca_bundle_param "${namespace}" "${manifest_path}"
 }
 
 pipelines::wait_for_pipelinerun_completion() {
@@ -162,10 +105,16 @@ pipelines::wait_for_pipelinerun_completion() {
 }
 
 pipelines::run_pipeline() {
-  local namespace="${1}"
-  local pipeline_namespace="${2}"
-  local relative_path="${3}"
+  local namespace="${1:-}"
+  local bootstrap_namespace="${2:-}"
+  local relative_path="${3:-}"
   local param_setter_func="${4:-}"
+  local bootstrap_organization="${5:-}"
+
+  if [[ -z "${namespace}" || -z "${bootstrap_namespace}" || -z "${relative_path}" || -z "${bootstrap_organization}" ]]; then
+    logger::error "Environment namespace, bootstrap namespace, PipelineRun manifest path, and bootstrap organization are required"
+    return 1
+  fi
 
   local manifest_path
   manifest_path=$(pipelines::copy_pipelinerun_manifest "${relative_path}")
@@ -179,26 +128,30 @@ pipelines::run_pipeline() {
   logger::info "Applying PipelineRun manifest: ${manifest_path}"
 
   text::replace_placeholder -n "ENVIRONMENT" -v "${namespace}" -p "${manifest_path}" -i
+  text::replace_placeholder -n "BOOTSTRAP_NAMESPACE" -v "${bootstrap_namespace}" -p "${manifest_path}" -i
+  text::replace_placeholder -n "BOOTSTRAP_ORGANIZATION" -v "${bootstrap_organization}" -p "${manifest_path}" -i
 
   local pipelinerun_name
   pipelinerun_name=$(kubectl create -f "${manifest_path}" -o jsonpath='{.metadata.name}')
   logger::info "Triggered PipelineRun ${pipelinerun_name}"
 
-  pipelines::wait_for_pipelinerun_completion "${pipeline_namespace}" "${pipelinerun_name}" "1h"
+  pipelines::wait_for_pipelinerun_completion "${bootstrap_namespace}" "${pipelinerun_name}" "1h"
 }
 
 pipelines::run_docker_build_pipeline() {
   local namespace="${1}"
-  local pipeline_namespace="${2}"
+  local bootstrap_namespace="${2}"
   local relative_path="${3}"
-  pipelines::run_pipeline "${namespace}" "${pipeline_namespace}" "${relative_path}" "pipelines::set_docker_build_pipeline_params"
+  local bootstrap_organization="${4:-}"
+  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "pipelines::set_docker_build_pipeline_params" "${bootstrap_organization}"
 }
 
 pipelines::run_oci_publish_pipeline() {
   local namespace="${1}"
-  local pipeline_namespace="${2}"
+  local bootstrap_namespace="${2}"
   local relative_path="${3}"
-  pipelines::run_pipeline "${namespace}" "${pipeline_namespace}" "${relative_path}" "pipelines::set_oci_publish_pipeline_params"
+  local bootstrap_organization="${4:-}"
+  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "pipelines::set_oci_publish_pipeline_params" "${bootstrap_organization}"
 }
 
 pipelines::get_pipeline_name() {

@@ -196,15 +196,16 @@ flux::resume_helmreleases() {
 
 flux::get_dependent_helmreleases() {
   local namespace="${1}"
-  shift
+  local dependency_namespace="${2}"
+  shift 2
 
-  kubectl get helmrelease -n "${namespace}" -o json | jq -r --arg target_ns "${namespace}" '
+  kubectl get helmrelease -n "${namespace}" -o json | jq -r --arg target_ns "${dependency_namespace}" --arg release_ns "${namespace}" '
     .items[] |
     select(
       .spec.dependsOn // [] |
       any(
         .name == $ARGS.positional[] and 
-        ((.namespace == null) or (.namespace == $target_ns))
+        ((.namespace // $release_ns) == $target_ns)
       )
     ) |
     .metadata.name

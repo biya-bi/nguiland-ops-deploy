@@ -2,7 +2,7 @@ apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
   generateName: publish-git-event-listener-chart-
-  namespace: platform
+  namespace: ${BOOTSTRAP_NAMESPACE}
 spec:
   pipelineRef:
     resolver: cluster
@@ -49,12 +49,12 @@ spec:
         secretName: ssh-credentials
   params:
     - name: flux-gitrepo-namespace
-      value: platform
+      value: ${BOOTSTRAP_NAMESPACE}
     - name: flux-gitrepo-name
       value: charts-git-event-listener
     - name: chart-context
       value: .
     - name: registry-repo
-      value: platform
+      value: ${BOOTSTRAP_ORGANIZATION}
     - name: registry-subpath
       value: charts

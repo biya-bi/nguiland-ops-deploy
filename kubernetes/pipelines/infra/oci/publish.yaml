@@ -3,7 +3,7 @@ kind: PipelineRun
 metadata:
   annotations: {}
   generateName: helm-chart-oci-publish-run-
-  namespace: platform
+  namespace: ${BOOTSTRAP_NAMESPACE}
 spec:
   params:
     - name: namespace
@@ -15,7 +15,7 @@ spec:
     - name: excluded-charts
       value: cronjob-common
     - name: registry-repo
-      value: platform
+      value: ${BOOTSTRAP_ORGANIZATION}
     - name: registry-subpath
       value: charts/nguiland
   pipelineRef:
