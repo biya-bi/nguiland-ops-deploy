@@ -111,7 +111,7 @@ deploy::publish_git_event_listener_chart() {
   local manifest_path="infra/helm/git-event-listener.yaml"
 
   deploy::wait_for_pipelinerun_dependencies "${bootstrap_namespace}" "charts-git-event-listener"
-  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${manifest_path}" "pipelines::set_oci_publish_pipeline_params" "${bootstrap_organization}"
+  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${manifest_path}" "" "${bootstrap_organization}"
 }
 
 deploy::publish_registry_provisioner_image() {
@@ -131,7 +131,7 @@ deploy::publish_registry_provisioner_chart() {
   local manifest_path="infra/helm/forgejo-registry-provisioner.yaml"
 
   deploy::wait_for_pipelinerun_dependencies "${bootstrap_namespace}" "charts-forgejo-registry-provisioner"
-  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${manifest_path}" "pipelines::set_oci_publish_pipeline_params" "${bootstrap_organization}"
+  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${manifest_path}" "" "${bootstrap_organization}"
 }
 
 deploy::run() {

@@ -45,19 +45,6 @@ pipelines::set_pipeline_param() {
   yq::edit ".spec.params |= (map(select(.name != \"${name}\")) + [{\"name\": \"${name}\", \"value\": \"${value}\"}])" "${manifest_path}"
 }
 
-pipelines::get_registry_insecure() {
-  local namespace="${1}"
-  local registry_insecure
-
-  registry_insecure=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.IMAGE_REGISTRY_INSECURE}' 2>/dev/null || echo "")
-  if [[ "${registry_insecure}" != "true" && "${registry_insecure}" != "false" ]]; then
-    logger::error "IMAGE_REGISTRY_INSECURE in env-settings must be true or false for namespace ${namespace}"
-    return 1
-  fi
-
-  printf '%s' "${registry_insecure}"
-}
-
 pipelines::set_docker_build_pipeline_params() {
   local namespace="${1}"
   local manifest_path="${2}"
@@ -68,25 +55,6 @@ pipelines::set_docker_build_pipeline_params() {
   fi
 
   pipelines::set_pipeline_param "always-build" "true" "${manifest_path}"
-
-  local registry_insecure
-  registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
-
-  pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
-}
-
-pipelines::set_oci_publish_pipeline_params() {
-  local namespace="${1}"
-  local manifest_path="${2}"
-
-  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
-    logger::error "Namespace and PipelineRun manifest path must be provided"
-    return 1
-  fi
-
-  local registry_insecure
-  registry_insecure=$(pipelines::get_registry_insecure "${namespace}")
-  pipelines::set_pipeline_param "registry-insecure" "${registry_insecure}" "${manifest_path}"
 }
 
 pipelines::wait_for_pipelinerun_completion() {
@@ -151,7 +119,7 @@ pipelines::run_oci_publish_pipeline() {
   local bootstrap_namespace="${2}"
   local relative_path="${3}"
   local bootstrap_organization="${4:-}"
-  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "pipelines::set_oci_publish_pipeline_params" "${bootstrap_organization}"
+  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "" "${bootstrap_organization}"
 }
 
 pipelines::get_pipeline_name() {
