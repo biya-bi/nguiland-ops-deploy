@@ -4,6 +4,7 @@ set -euo pipefail
 
 scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${scripts_dir}/logger.sh"
+. "${scripts_dir}/wait-k8s-resource.sh"
 
 docker_desktop::require_node_container() {
   local node_container="${1}"
@@ -61,6 +62,14 @@ docker_desktop::configure_registry() {
   logger::info "Configured Docker Desktop containerd to use the local Forgejo registry endpoint."
 }
 
+docker_desktop::core_dns_has_forward() {
+  local expected_forward="${1}"
+  local corefile
+
+  corefile=$(kubectl get configmap coredns -n kube-system -o jsonpath='{.data.Corefile}' 2>/dev/null) || return 1
+  [[ "${corefile}" == *"${expected_forward}"* ]]
+}
+
 docker_desktop::configure_registry_auth() {
   local node_container="${NGUILAND_DOCKER_DESKTOP_NODE:-desktop-control-plane}"
   local token_realm_host="forgejo.127.0.0.1.nip.io"
@@ -68,25 +77,25 @@ docker_desktop::configure_registry_auth() {
   local upstream_dns_servers
   local expected_forward
   local requested_at
-  local reconcile_deadline
-  local forward_configured=false
   local cluster_dns_ip
   local corefile
   local root_ca_base64
+
+  logger::info "Preparing Docker Desktop node DNS and CA trust for Forgejo image pulls"
 
   if ! docker_desktop::require_node_container "${node_container}"; then
     return 1
   fi
 
-  if ! kubectl wait --for=condition=Ready kustomization/common -n local --timeout=10m >/dev/null; then
+  if ! wait_k8s_resource::wait_for_resource "local" "kustomization" "common" "condition=Ready" "10m"; then
     logger::error "Timed out waiting for Kustomization local/common."
     return 1
   fi
-  if ! kubectl wait --for=create secret/root-ca -n local --timeout=10m >/dev/null; then
+  if ! wait_k8s_resource::wait_for_resource "local" "secret" "root-ca" "exists" "10m"; then
     logger::error "Timed out waiting for Secret local/root-ca."
     return 1
   fi
-  if ! kubectl wait --for=create service/kube-dns -n kube-system --timeout=10m >/dev/null; then
+  if ! wait_k8s_resource::wait_for_resource "kube-system" "service" "kube-dns" "exists" "10m"; then
     logger::error "Timed out waiting for Service kube-system/kube-dns."
     return 1
   fi
@@ -131,6 +140,7 @@ NODE_SCRIPT
 
   expected_forward="forward . ${upstream_dns_servers} {"
   if [[ "${corefile}" != *"${expected_forward}"* ]]; then
+    logger::info "Publishing the Docker Desktop node's DNS upstream for CoreDNS"
     if ! kubectl create configmap local-dns -n local --from-literal="LOCAL_DNS_SERVER=${upstream_dns_servers}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; then
       logger::error "Failed to publish the local DNS upstream to Flux."
       return 1
@@ -142,31 +152,29 @@ NODE_SCRIPT
       return 1
     fi
 
-    reconcile_deadline=$((SECONDS + 600))
-    while ((SECONDS < reconcile_deadline)); do
-      if corefile=$(kubectl get configmap coredns -n kube-system -o jsonpath='{.data.Corefile}') && [[ "${corefile}" == *"${expected_forward}"* ]]; then
-        forward_configured=true
-        break
-      fi
-      sleep 2
-    done
-
-    if [[ "${forward_configured}" != true ]]; then
+    if ! wait_k8s_resource::wait_for_condition \
+      "Waiting for CoreDNS to use the Docker Desktop node's DNS upstream" \
+      "10m" \
+      "docker_desktop::core_dns_has_forward" \
+      "${expected_forward}"; then
       logger::error "Flux did not configure CoreDNS to forward through the Docker Desktop node's DNS upstream."
       return 1
     fi
 
+    logger::info "Restarting CoreDNS to apply the updated forwarding configuration"
     if ! kubectl rollout restart deployment/coredns -n kube-system >/dev/null || ! kubectl rollout status deployment/coredns -n kube-system --timeout=5m >/dev/null; then
       logger::error "Failed to restart CoreDNS with the discovered Docker Desktop DNS upstream."
       return 1
     fi
   fi
 
+  logger::info "Configuring the Docker Desktop node to use cluster DNS"
   if ! docker exec "${node_container}" sh -ec 'printf "nameserver %s\noptions ndots:0\n" "$1" > /etc/resolv.conf' sh "${cluster_dns_ip}"; then
     logger::error "Failed to configure the Docker Desktop node to use cluster DNS."
     return 1
   fi
 
+  logger::info "Installing the root CA and HTTPS registry route in containerd"
   root_ca_base64=$(kubectl get secret root-ca -n local -o jsonpath='{.data.ca\.crt}')
   if [[ -z "${root_ca_base64}" ]]; then
     logger::error "Secret local/root-ca does not contain ca.crt."
