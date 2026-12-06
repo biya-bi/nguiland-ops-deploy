@@ -70,7 +70,7 @@ Clone this repository on the on-premises machine. From its root, bootstrap the i
 After deployment, you can reach Forgejo through the `forgejo-http` service. Forward the service to the WireGuard client address and verify the connection:
 
 ```bash
-kubectl port-forward svc/forgejo-http 9002:3000 -n int --address=10.0.0.2
+kubectl port-forward svc/forgejo-http 9002:3000 -n platform --address=10.0.0.2
 curl http://10.0.0.2:9002
 ```
 ## Docker Desktop local cluster
@@ -212,6 +212,7 @@ Keeps port forwards to services such as Keycloak and Forgejo running in the back
 - **Key Variables**:
     - `NGUILAND_ENABLE_PORT_FORWARD`: Set to `true` or `false` to explicitly control behavior.
     - `NGUILAND_PORT_FORWARD_ADDRESS`: The bind address (defaults to `localhost`).
+    - `NGUILAND_BOOTSTRAP_NAMESPACE`: Namespace containing Keycloak and Forgejo (defaults to `platform` for the installed service).
 
 #### Persistence (Linux Systemd)
 To restart port forwarding automatically after a Linux system reboot, install the systemd service:

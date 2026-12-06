@@ -10,6 +10,8 @@
 # NGUILAND_PORT_FORWARD_ADDRESS  : The IP or hostname to bind the tunnels to.
 #                                  Defaults to 'localhost'.
 #                                  Example: export NGUILAND_PORT_FORWARD_ADDRESS="10.0.0.2"
+# NGUILAND_BOOTSTRAP_NAMESPACE   : Namespace containing the shared Keycloak and Forgejo services.
+#                                  Required when running this script directly or as a service.
 #
 # NGUILAND_PORT_FORWARD_LOG_FILE : The absolute or relative path for the log file.
 #                                  Defaults to 'port-forward.log'.
@@ -235,10 +237,15 @@ port_forward::watch() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   if [[ "${1:-}" == "--no-detach" ]]; then
     detach_mode="false"
-    namespace="${2:-default}"
+    namespace="${2:-${NGUILAND_BOOTSTRAP_NAMESPACE:-}}"
   else
     detach_mode="true"
-    namespace="${1:-default}"
+    namespace="${1:-${NGUILAND_BOOTSTRAP_NAMESPACE:-}}"
+  fi
+
+  if [[ -z "${namespace}" ]]; then
+    logger::error "Bootstrap namespace is required; pass it as an argument or set NGUILAND_BOOTSTRAP_NAMESPACE"
+    exit 1
   fi
 
   # 1. Kill previous background processes

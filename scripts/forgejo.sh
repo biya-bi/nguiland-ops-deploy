@@ -94,8 +94,9 @@ forgejo::organization_is_private() {
 
 forgejo::ensure_organization() (
   local namespace="${1}"
-  local url="${2%/}"
-  local organization="${3}"
+  local credentials_namespace="${2}"
+  local url="${3%/}"
+  local organization="${4}"
   local auth_file response_file ca_file status visibility
 
   auth_file=$(mktemp)
@@ -105,7 +106,7 @@ forgejo::ensure_organization() (
   trap 'rm -f -- "${auth_file}" "${response_file}" "${ca_file}"' EXIT
 
   forgejo::prepare_ca "${namespace}" "${ca_file}"
-  forgejo::write_admin_auth_config "${namespace}" "${auth_file}"
+  forgejo::write_admin_auth_config "${credentials_namespace}" "${auth_file}"
 
   if ! status=$(forgejo::get_organization "${url}" "${organization}" "${ca_file}" "${auth_file}" "${response_file}"); then
     logger::error "Could not inspect the Forgejo ${organization} organization"
@@ -194,11 +195,10 @@ forgejo::get_image_registry_host() {
 }
 
 forgejo::apply_bootstrap_registry_credentials() {
-  local namespace="${1}"
-  local bootstrap_namespace="${2}"
-  local registry_host="${3}"
+  local bootstrap_namespace="${1}"
+  local registry_host="${2}"
 
-  if ! kubectl get secret forgejo-admin -n "${namespace}" -o json |
+  if ! kubectl get secret forgejo-admin -n "${bootstrap_namespace}" -o json |
     jq -e --arg registry "${registry_host}" --arg namespace "${bootstrap_namespace}" '
       ((.data.username // "") | @base64d) as $username |
       ((.data.password // "") | @base64d) as $password |
@@ -247,7 +247,7 @@ forgejo::ensure_bootstrap_registry_credentials() {
   fi
 
   registry_host=$(forgejo::get_image_registry_host "${namespace}")
-  forgejo::apply_bootstrap_registry_credentials "${namespace}" "${bootstrap_namespace}" "${registry_host}"
+  forgejo::apply_bootstrap_registry_credentials "${bootstrap_namespace}" "${registry_host}"
 }
 
 forgejo::verify_registry_credentials_handoff() {

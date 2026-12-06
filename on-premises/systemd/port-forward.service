@@ -12,7 +12,8 @@ WorkingDirectory=${NGUILAND_OPS_DEPLOY_DIR}
 # We pass --no-detach so systemd can track the process correctly.
 # If you have specific overrides, add them as Environment= variables below.
 Environment=NGUILAND_PORT_FORWARD_ADDRESS=${NGUILAND_PORT_FORWARD_ADDRESS}
-ExecStart=${NGUILAND_OPS_DEPLOY_DIR}/scripts/port-forward.sh --no-detach
+Environment=NGUILAND_BOOTSTRAP_NAMESPACE=${NGUILAND_BOOTSTRAP_NAMESPACE}
+ExecStart=${NGUILAND_OPS_DEPLOY_DIR}/scripts/port-forward.sh --no-detach ${NGUILAND_BOOTSTRAP_NAMESPACE}
 
 Restart=always
 RestartSec=10

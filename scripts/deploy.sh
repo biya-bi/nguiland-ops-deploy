@@ -184,11 +184,11 @@ deploy::run() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
     forgejo_dependent_releases+=("$line")
-  done < <(flux::get_dependent_helmreleases "${namespace}" "${namespace}" "${forgejo_release_name}")
+  done < <(flux::get_dependent_helmreleases "${namespace}" "${bootstrap_namespace}" "${forgejo_release_name}")
 
   while IFS= read -r line || [[ -n "$line" ]]; do
     bootstrap_forgejo_dependent_releases+=("$line")
-  done < <(flux::get_dependent_helmreleases "${bootstrap_namespace}" "${namespace}" "${forgejo_release_name}")
+  done < <(flux::get_dependent_helmreleases "${bootstrap_namespace}" "${bootstrap_namespace}" "${forgejo_release_name}")
 
   if [[ ${#forgejo_dependent_releases[@]} -gt 0 ]]; then
     flux::suspend_helmreleases "${namespace}" "${forgejo_dependent_releases[@]}"
@@ -200,12 +200,12 @@ deploy::run() {
   # Wait for the PostgreSQL Cluster Kustomization where this environment manages the database.
   flux::ensure_kustomization_ready "${namespace}" "${postgres_kustomization_name}" "10m" "true"
 
-  flux::ensure_helm_release_ready "${namespace}" "${forgejo_release_name}" "15m"
+  flux::ensure_helm_release_ready "${bootstrap_namespace}" "${forgejo_release_name}" "15m"
 
   local forgejo_api_url
   forgejo_api_url=$(forgejo::get_api_url "${namespace}")
 
-  forgejo::ensure_organization "${namespace}" "${forgejo_api_url}" "${bootstrap_organization}"
+  forgejo::ensure_organization "${namespace}" "${bootstrap_namespace}" "${forgejo_api_url}" "${bootstrap_organization}"
   forgejo::ensure_bootstrap_registry_credentials "${namespace}" "${bootstrap_namespace}"
 
   # Kubelet image pulls happen on the node before a pod can use hostAliases.
@@ -249,7 +249,7 @@ deploy::run() {
   flux::ensure_kustomization_ready "${namespace}" "common"
 
   if [[ "$port_forward_enabled" == "true" ]]; then
-    "${scripts_dir}/port-forward.sh" "${namespace}"
+    "${scripts_dir}/port-forward.sh" "${bootstrap_namespace}"
   fi
 }
 
