@@ -25,7 +25,7 @@ server = "https://forgejo.127.0.0.1.nip.io"
 
 [host."https://forgejo.127.0.0.1.nip.io"]
   capabilities = ["pull", "resolve"]
-  ca = "/etc/containerd/certs.d/host.docker.internal:80/forgejo-root-ca.crt"
+  ca = "/etc/containerd/certs.d/host.docker.internal:443/forgejo-root-ca.crt"
 HOSTS_TOML
 }
 
@@ -39,8 +39,8 @@ docker_desktop::configure_registry() {
   registry_auth_config=$(docker_desktop::registry_auth_hosts_toml)
 
   if ! docker exec "${node_container}" sh -ec '
-    config_path="/etc/containerd/certs.d/host.docker.internal:80/hosts.toml"
-    expected="server = \"http://host.docker.internal:80\""
+    config_path="/etc/containerd/certs.d/host.docker.internal:443/hosts.toml"
+    expected="server = \"https://host.docker.internal:443\""
     expected_auth_config="$1"
 
     if [ -f "$config_path" ]; then
@@ -173,12 +173,12 @@ NODE_SCRIPT
     return 1
   fi
 
-  if ! printf '%s' "${root_ca_base64}" | base64 --decode | docker exec -i "${node_container}" sh -ec 'mkdir -p /etc/containerd/certs.d/host.docker.internal:80 && cat > /etc/containerd/certs.d/host.docker.internal:80/forgejo-root-ca.crt'; then
+  if ! printf '%s' "${root_ca_base64}" | base64 --decode | docker exec -i "${node_container}" sh -ec 'mkdir -p /etc/containerd/certs.d/host.docker.internal:443 && cat > /etc/containerd/certs.d/host.docker.internal:443/forgejo-root-ca.crt'; then
     logger::error "Failed to install the local Root CA for the Docker Desktop containerd registry."
     return 1
   fi
 
-  if ! docker_desktop::registry_auth_hosts_toml | docker exec -i "${node_container}" sh -ec 'cat > /etc/containerd/certs.d/host.docker.internal:80/hosts.toml'; then
+  if ! docker_desktop::registry_auth_hosts_toml | docker exec -i "${node_container}" sh -ec 'cat > /etc/containerd/certs.d/host.docker.internal:443/hosts.toml'; then
     logger::error "Failed to configure the Docker Desktop containerd TLS route for Forgejo."
     return 1
   fi
