@@ -146,6 +146,9 @@ deploy::run() {
     exit 1
   fi
 
+  # Flux creates the environment namespace; wait before querying resources in it.
+  flux::wait_for_kustomization "flux-system" "namespace" "15m"
+
   cluster_provider::configure "$environment"
 
   local port_forward_enabled=false

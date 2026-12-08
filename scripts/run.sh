@@ -24,12 +24,6 @@ run::get_sops_age_private_key() {
   echo $(grep -e "${regex}" "${sops_age_key_file}" -A 1 | grep -v -e "${regex}")
 }
 
-run::create_namespace() {
-  local namespace="${1}"
-
-  kubectl create namespace "${namespace}" --dry-run=client -o yaml | kubectl apply -f -
-}
-
 run::create_age_key_secret() {
   local namespace="${1}"
   local secret_name="${2}"
@@ -48,8 +42,6 @@ run::create_sops_age_secret() {
     local response
     response=$(run::yes_or_no "${question}")
     if [ "${response}" == "yes" ]; then
-      run::create_namespace "${namespace}"
-
       local sops_age_private_key
       sops_age_private_key=$(run::get_sops_age_private_key "${sops_age_key_file}")
 
@@ -79,6 +71,7 @@ run::bootstrap_flux() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   . "${scripts_dir}/cluster-provider.sh"
+  . "${scripts_dir}/flux.sh"
 
   cluster="${1}"
   branch="${2}"
@@ -93,8 +86,9 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
   cluster_provider::configure "${cluster}"
 
-  run::create_sops_age_secret "${sops_age_namespace}" "${sops_age_key_file}"
   run::bootstrap_flux "${flux_namespace}" "${owner}" "${repository}" "${branch}" "${cluster}"
+  flux::ensure_kustomization_ready "${flux_namespace}" "namespace" "15m"
+  run::create_sops_age_secret "${sops_age_namespace}" "${sops_age_key_file}"
 
   # Invoke deploy.sh after run::bootstrap_flux completes.
   # The deploy.sh script is expected to live alongside this start script.
