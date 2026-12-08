@@ -16,19 +16,24 @@ forgejo::curl() {
 forgejo::prepare_ca() {
   local namespace="${1}"
   local ca_file="${2}"
-  local ca_secret
+  local ca_cert
 
   # Some environments use a cluster-local CA for Forgejo. Wait for its
-  # certificate resources before checking whether that CA is available.
-  flux::ensure_kustomization_ready "${namespace}" "certificates" "10m" "true"
-  if ca_secret=$(kubectl get secret root-ca -n "${namespace}" -o json 2>/dev/null); then
-    if ! jq -er '.data["ca.crt"] | @base64d' <<<"${ca_secret}" >"${ca_file}"; then
-      logger::error "Secret ${namespace}/root-ca does not contain a valid ca.crt"
+  # certificate resources when that flow is installed.
+  if kubectl get kustomization root-ca -n "${namespace}" >/dev/null 2>&1; then
+    flux::ensure_kustomization_ready "${namespace}" "root-ca" "10m" "true"
+  fi
+  if kubectl get kustomization root-ca-public -n "${namespace}" >/dev/null 2>&1; then
+    flux::ensure_kustomization_ready "${namespace}" "root-ca-public" "10m" "true"
+  fi
+  if ca_cert=$(kubectl get secret root-ca-public -n cert-manager -o jsonpath='{.data.ca\.crt}' 2>/dev/null); then
+    if [[ -z "${ca_cert}" ]] || ! printf '%s' "${ca_cert}" | base64 --decode >"${ca_file}"; then
+      logger::error "Secret cert-manager/root-ca-public does not contain a valid ca.crt"
       return 1
     fi
-    logger::info "Using the ${namespace}/root-ca certificate for Forgejo API requests"
+    logger::info "Using the cert-manager/root-ca-public certificate for Forgejo API requests"
   else
-    logger::info "No ${namespace}/root-ca Secret is available; using the machine's default CA trust store for Forgejo API requests"
+    logger::info "No cert-manager/root-ca-public Secret is available; using the machine's default CA trust store for Forgejo API requests"
   fi
 }
 

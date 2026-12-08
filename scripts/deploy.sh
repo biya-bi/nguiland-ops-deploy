@@ -167,7 +167,7 @@ deploy::run() {
   # discoverer has populated it before proceeding with the rest of the deploy.
   flux::ensure_kustomization_ready "${namespace}" "common" "15m"
   # Local Forgejo and Keycloak releases depend on certificates issued in platform.
-  flux::ensure_kustomization_ready "${namespace}" "certificates" "15m" "true"
+  flux::ensure_kustomization_ready "${namespace}" "platform-certificates" "15m" "true"
   flux::ensure_helm_release_ready "${namespace}" "${ingress_ip_discoverer_release_name}" "15m" "true"
 
   # The projects Kustomization brings in project related resources,

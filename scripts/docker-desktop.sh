@@ -91,8 +91,8 @@ docker_desktop::configure_registry_auth() {
     logger::error "Timed out waiting for Kustomization local/common."
     return 1
   fi
-  if ! wait_k8s_resource::wait_for_resource "local" "secret" "root-ca" "exists" "10m"; then
-    logger::error "Timed out waiting for Secret local/root-ca."
+  if ! wait_k8s_resource::wait_for_resource "cert-manager" "secret" "root-ca-public" "exists" "10m"; then
+    logger::error "Timed out waiting for Secret cert-manager/root-ca-public."
     return 1
   fi
   if ! wait_k8s_resource::wait_for_resource "kube-system" "service" "kube-dns" "exists" "10m"; then
@@ -175,9 +175,9 @@ NODE_SCRIPT
   fi
 
   logger::info "Installing the root CA and HTTPS registry route in containerd"
-  root_ca_base64=$(kubectl get secret root-ca -n local -o jsonpath='{.data.ca\.crt}')
+  root_ca_base64=$(kubectl get secret root-ca-public -n cert-manager -o jsonpath='{.data.ca\.crt}')
   if [[ -z "${root_ca_base64}" ]]; then
-    logger::error "Secret local/root-ca does not contain ca.crt."
+    logger::error "Secret cert-manager/root-ca-public does not contain ca.crt."
     return 1
   fi
 
