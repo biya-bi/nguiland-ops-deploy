@@ -89,7 +89,7 @@ The node-level setting is lost when Docker Desktop recreates the cluster.
 
 ## Forgejo registry
 
-Forgejo stores the container images and Helm charts used by deployment pipelines. `IMAGE_REGISTRY_HOST` sets the HTTPS registry address. Registry certificates are trusted through the CA bundle distributed to tenant pods and configured for Docker Desktop's container runtime.
+Forgejo stores the container images and Helm charts used by deployment pipelines. `IMAGE_REGISTRY_HOST` and `IMAGE_REGISTRY_PORT` together set the HTTPS registry address. Registry certificates are trusted through the CA bundle distributed to tenant pods and configured for Docker Desktop's container runtime.
 
 Before running the requested pipelines, the deployment script publishes the images and charts needed to bring up the registry.
 

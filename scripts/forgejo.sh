@@ -185,13 +185,15 @@ forgejo::get_api_url() {
 forgejo::get_image_registry_host() {
   local namespace="${1}"
   local registry_host
+  local registry_port
 
   registry_host=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.IMAGE_REGISTRY_HOST}')
-  if [[ -z "${registry_host}" ]]; then
-    logger::error "IMAGE_REGISTRY_HOST is missing from ${namespace}/env-settings"
+  registry_port=$(kubectl get configmap env-settings -n "${namespace}" -o jsonpath='{.data.IMAGE_REGISTRY_PORT}')
+  if [[ -z "${registry_host}" || -z "${registry_port}" ]]; then
+    logger::error "IMAGE_REGISTRY_HOST and IMAGE_REGISTRY_PORT must be set in ${namespace}/env-settings"
     return 1
   fi
-  printf '%s' "${registry_host}"
+  printf '%s:%s' "${registry_host}" "${registry_port}"
 }
 
 forgejo::apply_bootstrap_registry_credentials() {
