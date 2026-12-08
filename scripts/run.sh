@@ -8,10 +8,8 @@ run::yes_or_no() {
   while true; do
     read -p "${question} [y/n] " response
     case "${response}" in
-      [yY] ) echo yes;
-        break;;
-      [nN] ) echo no;
-        exit;;
+      [yY] ) return 0;;
+      [nN] ) return 1;;
     esac
   done
 }
@@ -32,21 +30,25 @@ run::create_age_key_secret() {
   kubectl create secret generic "${secret_name}" --namespace="${namespace}" --from-literal=identity.agekey="${sops_age_private_key}" --dry-run=client -o yaml | kubectl apply -f -
 }
 
+run::confirm_sops_age_key() {
+  local sops_age_key_file="${1}"
+
+  if [ -f "${sops_age_key_file}" ]; then
+    local question
+    question=$(printf "The '%s' variable points to '%s'. Use this key for the deployment?\n" "SOPS_AGE_KEY_FILE" "${sops_age_key_file}")
+    run::yes_or_no "${question}"
+  fi
+}
+
 run::create_sops_age_secret() {
   local namespace="${1}"
   local sops_age_key_file="${2}"
 
   if [ -f "${sops_age_key_file}" ]; then
-    local question
-    question=$(printf "The '%s' environment variable points to the '%s' file. \nDo you want to use the later file for the deployment?\n" "SOPS_AGE_KEY_FILE" "${sops_age_key_file}")
-    local response
-    response=$(run::yes_or_no "${question}")
-    if [ "${response}" == "yes" ]; then
-      local sops_age_private_key
-      sops_age_private_key=$(run::get_sops_age_private_key "${sops_age_key_file}")
+    local sops_age_private_key
+    sops_age_private_key=$(run::get_sops_age_private_key "${sops_age_key_file}")
 
-      run::create_age_key_secret "${namespace}" "sops-age" "${sops_age_private_key}"
-    fi
+    run::create_age_key_secret "${namespace}" "sops-age" "${sops_age_private_key}"
   fi
 }
 
@@ -83,6 +85,11 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   repository="nguiland-ops-flux"
 
   sops_age_key_file=$(echo "${SOPS_AGE_KEY_FILE:-}" | xargs)
+
+  if ! run::confirm_sops_age_key "${sops_age_key_file}"; then
+    printf "Installation cancelled.\n" >&2
+    exit 1
+  fi
 
   cluster_provider::configure "${cluster}"
 
