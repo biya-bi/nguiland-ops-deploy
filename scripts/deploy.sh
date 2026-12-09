@@ -170,10 +170,6 @@ deploy::run() {
   flux::ensure_kustomization_ready "${namespace}" "platform-certificates" "15m" "true"
   flux::ensure_helm_release_ready "${namespace}" "${ingress_ip_discoverer_release_name}" "15m" "true"
 
-  # The projects Kustomization brings in project related resources,
-  # so wait for it before proceeding.
-  flux::ensure_kustomization_ready "${namespace}" "projects" "15m"
-
   # The cicd Kustomization creates the nguiland-ops-helm GitRepository,
   # so wait for it before waiting for that repository to become Ready.
   flux::ensure_kustomization_ready "${namespace}" "cicd" "15m"
