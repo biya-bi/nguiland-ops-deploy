@@ -102,7 +102,6 @@ PipelineRun manifests are in `kubernetes/pipelines`. Create one with `kubectl cr
 For a full build, run the pipelines in this order:
 
 ```bash
-kubectl create -f kubernetes/pipelines/infra/docker/build.yaml
 kubectl create -f kubernetes/pipelines/infra/maven/dependencies.yaml
 kubectl create -f kubernetes/pipelines/infra/maven/ms-parent.yaml
 kubectl create -f kubernetes/pipelines/infra/maven/io-utils.yaml

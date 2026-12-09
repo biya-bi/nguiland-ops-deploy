@@ -36,27 +36,6 @@ pipelines::copy_pipelinerun_manifest() {
   echo "${tmp_file}"
 }
 
-pipelines::set_pipeline_param() {
-  local name="${1}"
-  local value="${2}"
-  local manifest_path="${3}"
-
-  logger::info "Setting ${name} to ${value} in manifest ${manifest_path}"
-  yq::edit ".spec.params |= (map(select(.name != \"${name}\")) + [{\"name\": \"${name}\", \"value\": \"${value}\"}])" "${manifest_path}"
-}
-
-pipelines::set_docker_build_pipeline_params() {
-  local namespace="${1}"
-  local manifest_path="${2}"
-
-  if [[ -z "${namespace}" || -z "${manifest_path}" ]]; then
-    logger::error "Namespace and PipelineRun manifest path must be provided"
-    return 1
-  fi
-
-  pipelines::set_pipeline_param "always-build" "true" "${manifest_path}"
-}
-
 pipelines::wait_for_pipelinerun_completion() {
   local namespace="${1}"
   local pipelinerun_name="${2}"
@@ -104,22 +83,6 @@ pipelines::run_pipeline() {
   logger::info "Triggered PipelineRun ${pipelinerun_name}"
 
   pipelines::wait_for_pipelinerun_completion "${bootstrap_namespace}" "${pipelinerun_name}" "1h"
-}
-
-pipelines::run_docker_build_pipeline() {
-  local namespace="${1}"
-  local bootstrap_namespace="${2}"
-  local relative_path="${3}"
-  local bootstrap_organization="${4:-}"
-  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "pipelines::set_docker_build_pipeline_params" "${bootstrap_organization}"
-}
-
-pipelines::run_oci_publish_pipeline() {
-  local namespace="${1}"
-  local bootstrap_namespace="${2}"
-  local relative_path="${3}"
-  local bootstrap_organization="${4:-}"
-  pipelines::run_pipeline "${namespace}" "${bootstrap_namespace}" "${relative_path}" "" "${bootstrap_organization}"
 }
 
 pipelines::get_pipeline_name() {

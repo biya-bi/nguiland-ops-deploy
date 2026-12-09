@@ -159,8 +159,6 @@ deploy::run() {
   local forgejo_release_name="forgejo"
   local ingress_ip_discoverer_release_name="ingress-ip-discoverer"
   local postgres_kustomization_name="postgres"
-  local chart_git_repo_name="nguiland-ops-helm"
-  local cicd_namespace="cicd"
   local tekton_catalog_namespace="tekton-catalog"
 
   # The local ingress IP is consumed by other common resources, so ensure the
@@ -169,15 +167,6 @@ deploy::run() {
   # Local Forgejo and Keycloak releases depend on certificates issued in platform.
   flux::ensure_kustomization_ready "${namespace}" "platform-certificates" "15m" "true"
   flux::ensure_helm_release_ready "${namespace}" "${ingress_ip_discoverer_release_name}" "15m" "true"
-
-  # The cicd Kustomization creates the nguiland-ops-helm GitRepository,
-  # so wait for it before waiting for that repository to become Ready.
-  flux::ensure_kustomization_ready "${namespace}" "cicd" "15m"
-
-  # Wait for the primary chart Git repository to be ready. This prevents
-  # race conditions where HelmReleases are reconciled before Flux has
-  # materialized the internal HelmChart proxy objects.
-  flux::ensure_git_repository_ready "${cicd_namespace}" "${chart_git_repo_name}" "10m"
 
   deployment_namespace="${namespace}"
   forgejo_dependent_releases=()
@@ -219,8 +208,6 @@ deploy::run() {
   flux::wait_for_helmrepository_exists "${bootstrap_namespace}" "oci-registry" "10m"
   forgejo::remove_obsolete_registry_credentials "${namespace}" "${bootstrap_namespace}"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "go-docker" "15m"
-  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "docker-build" "15m"
-  pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-chart-oci-publish" "15m"
   pipelines::wait_for_pipeline_exists "${tekton_catalog_namespace}" "helm-publish" "15m"
 
   deploy::bootstrap_registry_provisioner "${namespace}" "${bootstrap_namespace}" "${bootstrap_organization}"
@@ -228,15 +215,9 @@ deploy::run() {
   deploy::publish_git_event_listener_image "${namespace}" "${bootstrap_namespace}" "${bootstrap_organization}"
   deploy::publish_git_event_listener_chart "${namespace}" "${bootstrap_namespace}" "${bootstrap_organization}"
 
-  local docker_build_manifest_path="infra/docker/build.yaml"
-  local oci_publish_manifest_path="infra/oci/publish.yaml"
-
-  pipelines::run_docker_build_pipeline "${namespace}" "${bootstrap_namespace}" "${docker_build_manifest_path}" "${bootstrap_organization}"
-  pipelines::run_oci_publish_pipeline "${namespace}" "${bootstrap_namespace}" "${oci_publish_manifest_path}" "${bootstrap_organization}"
-
   deploy::reconcile_git_event_listener_chart "${bootstrap_namespace}"
 
-  # Resume chart consumers after the OCI publish pipeline has completed.
+  # Resume chart consumers after their bootstrap images and charts are published.
   if [[ ${#forgejo_dependent_releases[@]} -gt 0 ]]; then
     flux::resume_helmreleases "${namespace}" "${forgejo_dependent_releases[@]}"
   fi
