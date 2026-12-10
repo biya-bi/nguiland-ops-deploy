@@ -225,7 +225,7 @@ Run the installation script:
 Interactively removes Flux, its CRDs, and the namespaces managed by this setup. It asks for confirmation before proceeding.
 
 ### run.sh
-Before changing the cluster, `run.sh` asks whether to use `SOPS_AGE_KEY_FILE` if it points to an existing key file. Answer `y` to continue with that key; answer `n` to cancel installation. Any other response prompts again. After bootstrapping Flux, the script waits for the environment namespace Kustomization to become Ready, then creates or updates the `sops-age` Secret there from the confirmed key. Flux creates the namespace; the script does not create it directly. For environments with SOPS-encrypted resources, the `sops-age` Secret must exist before the `sops-age` Kustomization reconciles.
+Before changing the cluster, `run.sh` requires `SOPS_AGE_KEY_FILE` to point to a file containing an age private key and asks whether to use it. Answer `y` to continue; answer `n` to cancel installation. Any other response prompts again. After bootstrapping Flux, the script creates or updates the `sops-age-keys` Secret in the `flux-system` namespace before waiting for the environment namespace Kustomization. Flux creates `flux-system`; the script does not create it directly. The Flux kustomize-controller uses this Secret for SOPS decryption across the cluster, including the `sops-age` Kustomization that installs encrypted Git credentials. After the environment namespace is ready, the script removes the old environment-scoped `sops-age` key Secret.
 
 ### logger.sh
 Provides consistent, color-coded log messages for the scripts.

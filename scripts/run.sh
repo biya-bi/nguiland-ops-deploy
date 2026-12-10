@@ -17,40 +17,41 @@ run::yes_or_no() {
 run::get_sops_age_private_key() {
   local sops_age_key_file="${1}"
 
-  local regex='#\spublic\skey:\s.\+'
-
-  echo $(grep -e "${regex}" "${sops_age_key_file}" -A 1 | grep -v -e "${regex}")
-}
-
-run::create_age_key_secret() {
-  local namespace="${1}"
-  local secret_name="${2}"
-  local sops_age_private_key="${3}"
-
-  kubectl create secret generic "${secret_name}" --namespace="${namespace}" --from-literal=identity.agekey="${sops_age_private_key}" --dry-run=client -o yaml | kubectl apply -f -
+  awk '/^AGE-SECRET-KEY-/ { print; exit }' "${sops_age_key_file}"
 }
 
 run::confirm_sops_age_key() {
   local sops_age_key_file="${1}"
 
-  if [ -f "${sops_age_key_file}" ]; then
-    local question
-    question=$(printf "The '%s' variable points to '%s'. Use this key for the deployment?\n" "SOPS_AGE_KEY_FILE" "${sops_age_key_file}")
-    run::yes_or_no "${question}"
+  if [[ -z "${sops_age_key_file}" || ! -f "${sops_age_key_file}" ]]; then
+    printf "SOPS_AGE_KEY_FILE must point to an existing age private key file.\n" >&2
+    return 1
   fi
+
+  local private_key
+  private_key=$(run::get_sops_age_private_key "${sops_age_key_file}")
+  if [[ "${private_key}" != AGE-SECRET-KEY-* ]]; then
+    printf "No age private key was found in '%s'.\n" "${sops_age_key_file}" >&2
+    return 1
+  fi
+
+  local question
+  question=$(printf "The '%s' variable points to '%s'. Use this key for the deployment?\n" "SOPS_AGE_KEY_FILE" "${sops_age_key_file}")
+  run::yes_or_no "${question}"
 }
 
-run::create_sops_age_secret() {
+run::create_sops_age_key_secret() (
   local namespace="${1}"
   local sops_age_key_file="${2}"
+  local key_file
 
-  if [ -f "${sops_age_key_file}" ]; then
-    local sops_age_private_key
-    sops_age_private_key=$(run::get_sops_age_private_key "${sops_age_key_file}")
+  key_file=$(mktemp)
+  trap 'rm -f -- "${key_file}"' EXIT
+  chmod 600 "${key_file}"
+  run::get_sops_age_private_key "${sops_age_key_file}" > "${key_file}"
 
-    run::create_age_key_secret "${namespace}" "sops-age" "${sops_age_private_key}"
-  fi
-}
+  kubectl create secret generic "sops-age-keys" --namespace="${namespace}" --from-file="identity.agekey=${key_file}" --dry-run=client -o yaml | kubectl apply -f -
+)
 
 run::bootstrap_flux() {
   local namespace="${1}"
@@ -80,11 +81,10 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
   flux_namespace="flux-system"
   target_namespace="${cluster}"
-  sops_age_namespace="${target_namespace}"
   owner="biya-bi"
   repository="nguiland-ops-flux"
 
-  sops_age_key_file=$(echo "${SOPS_AGE_KEY_FILE:-}" | xargs)
+  sops_age_key_file="${SOPS_AGE_KEY_FILE:-}"
 
   if ! run::confirm_sops_age_key "${sops_age_key_file}"; then
     printf "Installation cancelled.\n" >&2
@@ -94,8 +94,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   cluster_provider::configure "${cluster}"
 
   run::bootstrap_flux "${flux_namespace}" "${owner}" "${repository}" "${branch}" "${cluster}"
+  run::create_sops_age_key_secret "${flux_namespace}" "${sops_age_key_file}"
   flux::ensure_kustomization_ready "${flux_namespace}" "namespace" "15m"
-  run::create_sops_age_secret "${sops_age_namespace}" "${sops_age_key_file}"
 
   # Invoke deploy.sh after run::bootstrap_flux completes.
   # The deploy.sh script is expected to live alongside this start script.
