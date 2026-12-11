@@ -2,6 +2,11 @@
 
 set -euo pipefail
 
+FORGEJO_CURL_CONNECT_TIMEOUT_SECONDS=5
+FORGEJO_CURL_MAX_TIME_SECONDS=20
+FORGEJO_ORGANIZATION_MAX_ATTEMPTS=10
+FORGEJO_ORGANIZATION_RETRY_INTERVAL_SECONDS=2
+
 forgejo::curl() {
   local ca_file="${1}"
   shift
@@ -62,7 +67,10 @@ forgejo::send_request() {
   local response_file="${3}"
   shift 3
 
-  forgejo::curl "${ca_file}" --silent --show-error --config "${auth_file}" \
+  forgejo::curl "${ca_file}" --silent --show-error \
+    --connect-timeout "${FORGEJO_CURL_CONNECT_TIMEOUT_SECONDS}" \
+    --max-time "${FORGEJO_CURL_MAX_TIME_SECONDS}" \
+    --config "${auth_file}" \
     --output "${response_file}" --write-out '%{http_code}' \
     "$@"
 }
@@ -73,9 +81,35 @@ forgejo::get_organization() {
   local ca_file="${3}"
   local auth_file="${4}"
   local response_file="${5}"
+  local attempt=1
+  local status
 
-  forgejo::send_request "${ca_file}" "${auth_file}" "${response_file}" \
-    "${url}/api/v1/orgs/${organization}"
+  while ((attempt <= FORGEJO_ORGANIZATION_MAX_ATTEMPTS)); do
+    if status=$(forgejo::send_request "${ca_file}" "${auth_file}" "${response_file}" \
+      "${url}/api/v1/orgs/${organization}"); then
+      case "${status}" in
+        502|503|504)
+          if ((attempt == FORGEJO_ORGANIZATION_MAX_ATTEMPTS)); then
+            printf '%s' "${status}"
+            return 0
+          fi
+          logger::warn "Forgejo API returned HTTP ${status} while inspecting organization ${organization} (attempt ${attempt}/${FORGEJO_ORGANIZATION_MAX_ATTEMPTS}); retrying in ${FORGEJO_ORGANIZATION_RETRY_INTERVAL_SECONDS}s"
+          ;;
+        *)
+          printf '%s' "${status}"
+          return 0
+          ;;
+      esac
+    else
+      if ((attempt == FORGEJO_ORGANIZATION_MAX_ATTEMPTS)); then
+        return 1
+      fi
+      logger::warn "Forgejo API request failed while inspecting organization ${organization} (attempt ${attempt}/${FORGEJO_ORGANIZATION_MAX_ATTEMPTS}); retrying in ${FORGEJO_ORGANIZATION_RETRY_INTERVAL_SECONDS}s"
+    fi
+
+    sleep "${FORGEJO_ORGANIZATION_RETRY_INTERVAL_SECONDS}"
+    ((attempt += 1))
+  done
 }
 
 forgejo::create_organization() {
