@@ -62,6 +62,39 @@ docker_desktop::configure_registry() {
   logger::info "Configured Docker Desktop containerd to use the local Forgejo registry endpoint."
 }
 
+docker_desktop::configure_external_cloud_provider() {
+  local node_container="${NGUILAND_DOCKER_DESKTOP_NODE:-desktop-control-plane}"
+
+  if ! docker_desktop::require_node_container "${node_container}"; then
+    return 1
+  fi
+
+  if ! docker exec "${node_container}" sh -ec '
+    kubelet_defaults="/etc/default/kubelet"
+
+    if ! grep -q -- "--cloud-provider=external" "${kubelet_defaults}"; then
+      if grep -q "^KUBELET_EXTRA_ARGS=" "${kubelet_defaults}"; then
+        sed -i "/^KUBELET_EXTRA_ARGS=/ s/$/ --cloud-provider=external/" "${kubelet_defaults}"
+      else
+        printf "KUBELET_EXTRA_ARGS=--cloud-provider=external\\n" >> "${kubelet_defaults}"
+      fi
+
+      systemctl daemon-reload
+      systemctl restart kubelet
+    fi
+  '; then
+    logger::error "Failed to configure the Docker Desktop kubelet to use its external cloud provider."
+    return 1
+  fi
+
+  if ! kubectl wait --for=condition=Ready "node/${node_container}" --timeout=2m >/dev/null; then
+    logger::error "Docker Desktop node '${node_container}' did not become Ready after the kubelet configuration update."
+    return 1
+  fi
+
+  logger::info "Configured Docker Desktop kubelet to let cloud-provider-kind manage node addresses."
+}
+
 docker_desktop::core_dns_has_forward() {
   local expected_forward="${1}"
   local corefile
@@ -195,6 +228,7 @@ NODE_SCRIPT
 }
 
 docker_desktop::configure() {
+  docker_desktop::configure_external_cloud_provider
   docker_desktop::configure_registry
 }
 
